@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -64,6 +65,10 @@ type PlayList struct {
 	//
 	// coverCards 按歌曲路径缓存封面卡片模式的已渲染封面。
 	coverCards map[string]coverCard
+	// coverMu guards coverCards against the background prefetch workers.
+	//
+	// coverMu 保护 coverCards 不被后台预取协程并发写入。
+	coverMu sync.Mutex
 
 	// Debounce mechanism to prevent accidental rapid removal of the current song.
 	// 防抖机制，防止快速连续移除当前播放歌曲。
@@ -496,6 +501,10 @@ func (p *PlayList) View() {
 		for i := range visibleItems {
 			p.drawCoverCard(&buf, w, i, p.offset+i, cellW, cellH, topPad)
 		}
+		paths := make([]string, 0, visibleItems*2)
+		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
+		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
+		p.prefetchCoverCards(paths, cellW, cellH)
 	} else {
 		for i := range listHeight {
 			p.drawTrackListRow(&buf, w, i, p.offset+i)
@@ -590,9 +599,12 @@ func terminalCellSize() (int, int) {
 //
 // coverCardFor 返回一首歌两行高的缓存封面，未命中时渲染并缓存。
 func (p *PlayList) coverCardFor(songPath string, cellW, cellH int) coverCard {
+	p.coverMu.Lock()
 	if card, ok := p.coverCards[songPath]; ok && card.cellW == cellW && card.cellH == cellH {
+		p.coverMu.Unlock()
 		return card
 	}
+	p.coverMu.Unlock()
 	pixelCover := cellH * 8 / 3
 	card := coverCard{cellW: cellW, cellH: cellH}
 	if img := coverImageFor(songPath); img != nil {
@@ -619,8 +631,56 @@ func (p *PlayList) coverCardFor(songPath string, cellW, cellH int) coverCard {
 	if card.width <= 0 {
 		card.width = (pixelCover + cellW - 1) / cellW
 	}
+	p.coverMu.Lock()
 	p.coverCards[songPath] = card
+	p.coverMu.Unlock()
 	return card
+}
+
+// coverPathsInRange returns the song paths of the playlist rows in the range.
+//
+// coverPathsInRange 返回范围内播放列表行的歌曲路径。
+func (p *PlayList) coverPathsInRange(from, to int) []string {
+	if from < 0 {
+		from = 0
+	}
+	if to > len(p.viewPlaylist) {
+		to = len(p.viewPlaylist)
+	}
+	return p.viewPlaylist[from:to]
+}
+
+// prefetchCoverCards renders the covers of upcoming rows in the background so
+// scrolling into them does not stall on cover extraction and encoding.
+//
+// prefetchCoverCards 在后台渲染后续行的封面，滚到它们时不再因封面提取与
+// 编码而卡顿。
+func (p *PlayList) prefetchCoverCards(paths []string, cellW, cellH int) {
+	missing := make([]string, 0, len(paths))
+	p.coverMu.Lock()
+	for _, path := range paths {
+		if _, ok := p.coverCards[path]; !ok {
+			missing = append(missing, path)
+		}
+	}
+	p.coverMu.Unlock()
+	if len(missing) == 0 {
+		return
+	}
+	go func() {
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 4)
+		for _, path := range missing {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func() {
+				defer wg.Done()
+				defer func() { <-sem }()
+				p.coverCardFor(path, cellW, cellH)
+			}()
+		}
+		wg.Wait()
+	}()
 }
 
 // coverCardTopPad returns the vertical offset that centers the visible cover
@@ -760,6 +820,11 @@ func (p *PlayList) tryFastCursorMove(oldCursor int) bool {
 		topPad := coverCardTopPad(listHeight)
 		p.drawCoverCard(&buf, w, oldCursor-p.offset, oldCursor, cellW, cellH, topPad)
 		p.drawCoverCard(&buf, w, p.cursor-p.offset, p.cursor, cellW, cellH, topPad)
+		visibleItems := listHeight / 3
+		paths := make([]string, 0, visibleItems*2)
+		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
+		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
+		p.prefetchCoverCards(paths, cellW, cellH)
 	} else {
 		p.drawTrackListRow(&buf, w, oldCursor-p.offset, oldCursor)
 		p.drawTrackListRow(&buf, w, p.cursor-p.offset, p.cursor)
