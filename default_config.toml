@@ -50,24 +50,26 @@ default_play_mode = 3
 default_sort = 3
 
 # Default song name display mode of the Library lists - how song file names are shown in the browsing lists and the search results.
-# 0 = default (file name as is), 1 = hide the file extension, 2 = force align, 3 = hide the extension with the title before the artist, 4 = hide the extension with the title before the artist and force align, 5 = memory (use saved mode from last session).
+# 0 = default (file name as is), 1 = hide the file extension, 2 = force align, 3 = hide the extension with the title before the artist, 4 = hide the extension with the title before the artist and force align, 5 = cover card (cover on the left, title over the artist and album on the right), 6 = memory (use saved mode from last session).
 # Force align pads the first name field so the separator and the second field start in the same column in every listing.
+# The cover card mode shows one song per two rows and only works outside terminal multiplexers.
 # Names without a " - " separator are always shown unchanged. The mode can be changed at runtime and the memory mode keeps that choice.
 # The Library and the PlayList keep separate settings and their search results follow their page.
 #
 # 媒体库列表的默认歌曲名显示模式 - 浏览列表和搜索结果中歌曲文件名的显示方式。
-# 0 = 默认（原文件名）, 1 = 隐藏文件后缀, 2 = 强制对齐, 3 = 隐藏后缀且歌名在前歌手在后, 4 = 隐藏后缀且歌名在前歌手在后并强制对齐, 5 = 记忆（使用上次保存的模式）。
+# 0 = 默认（原文件名）, 1 = 隐藏文件后缀, 2 = 强制对齐, 3 = 隐藏后缀且歌名在前歌手在后, 4 = 隐藏后缀且歌名在前歌手在后并强制对齐, 5 = 封面卡片（左侧封面，右侧上行歌名下行歌手与专辑）, 6 = 记忆（使用上次保存的模式）。
 # 强制对齐会填充第一个名称字段，使分隔符和第二个字段在每个列表内各列对齐。
+# 封面卡片模式每首歌占两行，仅在终端复用器之外可用。
 # 不含 " - " 分隔符的名称始终原样显示。模式可在运行时切换，记忆模式会沿用该选择。
 # 媒体库与播放列表各自独立设置，搜索结果跟随所在页面。
-default_name_display_library = 5
+default_name_display_library = 6
 
 # Default song name display mode of the PlayList - see default_name_display_library for the mode values.
 # The PlayList keeps its own setting and its search results follow it.
 #
 # 播放列表的默认歌曲名显示模式 - 模式取值见 default_name_display_library。
 # 播放列表独立设置，其搜索结果跟随该设置。
-default_name_display_playlist = 5
+default_name_display_playlist = 6
 
 # Sync the song name display mode between the Library and the PlayList - one mode drives both pages and switching on either page applies to both.
 # Set to false to keep separate modes, the Library setting drives the Library and the PlayList setting drives the PlayList.

@@ -160,7 +160,14 @@ func (e *Encoder) Encode(img image.Image) error {
 	estSize := max(width*height/2, 65536)
 	outBuf := bytes.NewBuffer(make([]byte, 0, estSize))
 
-	outBuf.Write([]byte{0x1b, 0x50, 0x30, 0x3b, 0x30, 0x3b, 0x38, 0x71, 0x22, 0x31, 0x3b, 0x31})
+	outBuf.Write([]byte{0x1b, 0x50, 0x38, 0x3b, 0x31, 0x3b, 0x38, 0x71, 0x22})
+	writeSixelNum(outBuf, 1)
+	outBuf.WriteByte(';')
+	writeSixelNum(outBuf, 1)
+	outBuf.WriteByte(';')
+	writeSixelNum(outBuf, width)
+	outBuf.WriteByte(';')
+	writeSixelNum(outBuf, height)
 
 	for i := range pal.nc {
 		r, g, b, _ := pal.colors[i].RGBA()
@@ -286,6 +293,10 @@ func processStrip(job stripJob, resultCh chan<- stripResult) {
 		pi := y * rowBytes
 
 		for x := range imgWidth {
+			if data[pi+3] < 128 {
+				pi += 4
+				continue
+			}
 			r := clampByteInt(int(data[pi]) + curErr[x][0])
 			g := clampByteInt(int(data[pi+1]) + curErr[x][1])
 			b := clampByteInt(int(data[pi+2]) + curErr[x][2])

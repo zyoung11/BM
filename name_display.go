@@ -7,11 +7,11 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// Song name display modes for the browsing lists. The first four describe
+// Song name display modes for the browsing lists. The first six describe
 // what to show and the last one is the memory setting that restores the saved
 // choice.
 //
-// 浏览列表的歌曲名显示模式。前四种描述显示内容，
+// 浏览列表的歌曲名显示模式。前六种描述显示内容，
 // 最后一种是记忆设置，恢复已保存的选择。
 const (
 	nameDisplayDefault         = 0
@@ -19,7 +19,8 @@ const (
 	nameDisplayAlign           = 2
 	nameDisplayTitleFirst      = 3
 	nameDisplayTitleFirstAlign = 4
-	nameDisplayMemory          = 5
+	nameDisplayCoverCard       = 5
+	nameDisplayMemory          = 6
 )
 
 // nameDisplayTicks is how many ticks the name display mode stays visible in
@@ -29,14 +30,33 @@ const (
 const nameDisplayTicks = 10
 
 // resolveNameDisplayMode maps a name display setting to a runtime mode. The
-// value 5 (memory) and any other out-of-range value fall back to the default
-// display.
+// cover card mode falls back to the default display inside terminal
+// multiplexers where images cannot render, and the memory value (6) and any
+// other out-of-range value fall back to the default display.
 //
-// resolveNameDisplayMode 将歌曲名显示设置映射为运行时模式。取值 5（记忆）及
-// 其他越界取值回退为默认显示。
+// resolveNameDisplayMode 把歌曲名显示设置映射为运行时模式。封面卡片模式在无法
+// 渲染图像的终端复用器内回退为默认显示，记忆取值（6）及其他越界取值也回退为
+// 默认显示。
 func resolveNameDisplayMode(mode int) int {
-	if mode < nameDisplayDefault || mode > nameDisplayTitleFirstAlign {
+	if mode < nameDisplayDefault || mode > nameDisplayCoverCard {
 		return nameDisplayDefault
+	}
+	if mode == nameDisplayCoverCard && inTerminalMultiplexer() {
+		return nameDisplayDefault
+	}
+	return mode
+}
+
+// nextNameDisplayMode returns the display mode after the given one. The cover
+// card mode is skipped inside terminal multiplexers where images cannot
+// render.
+//
+// nextNameDisplayMode 返回给定模式之后的模式。无法渲染图像的终端复用器内
+// 跳过封面卡片模式。
+func nextNameDisplayMode(current int) int {
+	mode := (current + 1) % nameDisplayMemory
+	if mode == nameDisplayCoverCard && inTerminalMultiplexer() {
+		mode = nameDisplayDefault
 	}
 	return mode
 }
@@ -81,6 +101,8 @@ func nameDisplayModeName(mode int) string {
 		return "title-first"
 	case nameDisplayTitleFirstAlign:
 		return "title-first-align"
+	case nameDisplayCoverCard:
+		return "cover-card"
 	}
 	return "default"
 }

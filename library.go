@@ -297,7 +297,7 @@ func (p *Library) cycleSortMode() {
 // cycleNameDisplayMode 切换到下一个歌曲名显示模式，为记忆模式保存该选择，
 // 并在页脚显示新模式。同步选项开启时播放列表跟随同一模式。
 func (p *Library) cycleNameDisplayMode() {
-	p.app.applyNameDisplayMode(true, (p.nameDisplayMode+1)%nameDisplayMemory)
+	p.app.applyNameDisplayMode(true, nextNameDisplayMode(p.nameDisplayMode))
 	p.nameDisplayTimer = nameDisplayTicks
 	p.sortDisplayTimer = 0
 }

@@ -120,21 +120,31 @@ func DetectTerminalProtocol() Protocol {
 }
 
 func RenderImage(img image.Image, widthChars, heightChars int) error {
+	return renderImageTo(os.Stdout, img, widthChars, heightChars)
+}
+
+// renderImageTo encodes one image for the detected protocol into w. It is the
+// buffered variant of RenderImage used when the sequence is cached instead of
+// written straight to the terminal.
+//
+// renderImageTo 把一个图像按检测到的协议编码进 w。它是 RenderImage 的缓冲变体，
+// 用于缓存序列而非直接写入终端。
+func renderImageTo(w io.Writer, img image.Image, widthChars, heightChars int) error {
 	protocol := DetectTerminalProtocol()
 
 	switch protocol {
 	case ProtocolKitty:
-		return renderKittyImage(img, widthChars, heightChars)
+		return renderKittyImage(w, img, widthChars, heightChars)
 	case ProtocolITerm2:
-		return renderITerm2Image(img, widthChars, heightChars)
+		return renderITerm2Image(w, img, widthChars, heightChars)
 	case ProtocolSixel:
-		return renderSixelImage(img)
+		return renderSixelImage(w, img)
 	default:
-		return renderSixelImage(img)
+		return renderSixelImage(w, img)
 	}
 }
 
-func renderKittyImage(img image.Image, widthChars, heightChars int) error {
+func renderKittyImage(w io.Writer, img image.Image, widthChars, heightChars int) error {
 	bounds := img.Bounds()
 	pixelWidth := bounds.Dx()
 	pixelHeight := bounds.Dy()
@@ -174,13 +184,17 @@ func renderKittyImage(img image.Image, widthChars, heightChars int) error {
 	base64Buf := base64Raw[:encLen]
 	base64.StdEncoding.Encode(base64Buf, compressedData)
 
+	var geom string
+	if widthChars > 0 && heightChars > 0 {
+		geom = fmt.Sprintf(",c=%d,r=%d", widthChars, heightChars)
+	}
 	var control string
 	if compressed {
-		control = fmt.Sprintf("a=T,f=32,i=%d,s=%d,v=%d,c=%d,r=%d,q=2,o=z",
-			imageID, pixelWidth, pixelHeight, widthChars, heightChars)
+		control = fmt.Sprintf("a=T,f=32,i=%d,s=%d,v=%d%s,q=2,o=z",
+			imageID, pixelWidth, pixelHeight, geom)
 	} else {
-		control = fmt.Sprintf("a=T,f=32,i=%d,s=%d,v=%d,c=%d,r=%d,q=2",
-			imageID, pixelWidth, pixelHeight, widthChars, heightChars)
+		control = fmt.Sprintf("a=T,f=32,i=%d,s=%d,v=%d%s,q=2",
+			imageID, pixelWidth, pixelHeight, geom)
 	}
 
 	inTmux := os.Getenv("TMUX") != ""
@@ -213,7 +227,7 @@ func renderKittyImage(img image.Image, widthChars, heightChars int) error {
 			chunkSequence = "\x1bPtmux;" + strings.ReplaceAll(chunkSequence, "\x1b", "\x1b\x1b") + "\x1b\\"
 		}
 
-		if _, err := io.WriteString(os.Stdout, chunkSequence); err != nil {
+		if _, err := io.WriteString(w, chunkSequence); err != nil {
 			kittyBase64Pool.Put(base64RawPtr)
 			return fmt.Errorf("failed to write kitty image data: %v\n\n无法写入 kitty 图像数据: %v", err, err)
 		}
@@ -223,7 +237,7 @@ func renderKittyImage(img image.Image, widthChars, heightChars int) error {
 	return nil
 }
 
-func renderITerm2Image(img image.Image, widthChars, heightChars int) error {
+func renderITerm2Image(w io.Writer, img image.Image, widthChars, heightChars int) error {
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return fmt.Errorf("failed to encode PNG: %v\n\n无法编码 PNG: %v", err, err)
@@ -231,20 +245,27 @@ func renderITerm2Image(img image.Image, widthChars, heightChars int) error {
 
 	encoded := base64.StdEncoding.EncodeToString(buf.Bytes())
 
-	sequence := fmt.Sprintf("\x1b]1337;File=inline=1;width=%d;height=%d:%s\x07",
-		widthChars, heightChars, encoded)
+	var size string
+	if widthChars > 0 && heightChars > 0 {
+		size = fmt.Sprintf("width=%d;height=%d", widthChars, heightChars)
+	} else {
+		size = fmt.Sprintf("width=%dpx;height=%dpx", img.Bounds().Dx(), img.Bounds().Dy())
+	}
+
+	sequence := fmt.Sprintf("\x1b]1337;File=inline=1;%s:%s\x07",
+		size, encoded)
 
 	if os.Getenv("TMUX") != "" {
 		sequence = "\x1bPtmux;" + strings.ReplaceAll(sequence, "\x1b", "\x1b\x1b") + "\x1b\\"
 	}
 
-	if _, err := io.WriteString(os.Stdout, sequence); err != nil {
+	if _, err := io.WriteString(w, sequence); err != nil {
 		return fmt.Errorf("failed to write iTerm2 image data: %v\n\n无法写入 iTerm2 图像数据: %v", err, err)
 	}
 
 	return nil
 }
 
-func renderSixelImage(img image.Image) error {
-	return NewEncoder(os.Stdout).Encode(img)
+func renderSixelImage(w io.Writer, img image.Image) error {
+	return NewEncoder(w).Encode(img)
 }

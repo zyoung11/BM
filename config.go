@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -383,6 +384,9 @@ func updateConfigFile(configPath string) error {
 		}
 	}
 
+	migrated := regexp.MustCompile(`(default_name_display_(?:library|playlist)\s*=\s*)5\b`)
+	content = migrated.ReplaceAllString(content, "${1}6")
+
 	missingKeys := []struct {
 		section string
 		key     string
@@ -404,7 +408,7 @@ func updateConfigFile(configPath string) error {
 		{"[app]", "default_page", "default_page = 3", "# Default starting page - the page displayed when the program starts.\n# 0 = Player page, 1 = PlayList page, 2 = Library page, 3 = memory (use saved page from last session).\n#\n# 默认启动页面 - 程序启动时显示的页面。\n# 0 = 播放器页面, 1 = 播放列表页面, 2 = 媒体库页面, 3 = 记忆（使用上次保存的页面）。"},
 		{"[app]", "default_play_mode", "default_play_mode = 3", "# Default play mode - the playback mode when the program starts.\n# 0 = repeat one, 1 = repeat all, 2 = random, 3 = memory (use saved play mode from last session).\n# Memory falls back to repeat one when no play mode has been saved yet.\n#\n# 默认播放模式 - 程序启动时的播放模式。\n# 0 = 单曲循环, 1 = 列表循环, 2 = 随机播放, 3 = 记忆（使用上次保存的播放模式）。\n# 记忆模式在尚未保存播放模式时使用单曲循环。"},
 		{"[app]", "default_sort", "default_sort = 3", "# Default sort mode - the sort order of the Library browsing lists when the program starts.\n# 0 = default (directories first, by name), 1 = modified time with the newest on top, 2 = selected on top, 3 = memory (use saved sort from last session).\n# Memory falls back to the default sort when no sort mode has been saved yet.\n# The sort mode can be changed at runtime from the Library page and the memory mode keeps that choice.\n#\n# 默认排序方式 - 程序启动时媒体库浏览列表的排序。\n# 0 = 默认（目录在前，按名称）, 1 = 按修改时间新的在上, 2 = 选中的在上, 3 = 记忆（使用上次保存的排序方式）。\n# 记忆模式在尚未保存排序方式时使用默认排序。\n# 排序方式可在媒体库页面运行时切换，记忆模式会沿用该选择。"},
-		{"[app]", "default_name_display_library", "default_name_display_library = 5", "# Default song name display mode of the Library lists - how song file names are shown in the browsing lists and the search results.\n# 0 = default (file name as is), 1 = hide the file extension, 2 = force align, 3 = hide the extension with the title before the artist, 4 = hide the extension with the title before the artist and force align, 5 = memory (use saved mode from last session).\n# Force align pads the first name field so the separator and the second field start in the same column in every listing.\n# Names without a \" - \" separator are always shown unchanged. The mode can be changed at runtime and the memory mode keeps that choice.\n# The Library and the PlayList keep separate settings and their search results follow their page.\n#\n# 媒体库列表的默认歌曲名显示模式 - 浏览列表和搜索结果中歌曲文件名的显示方式。\n# 0 = 默认（原文件名）, 1 = 隐藏文件后缀, 2 = 强制对齐, 3 = 隐藏后缀且歌名在前歌手在后, 4 = 隐藏后缀且歌名在前歌手在后并强制对齐, 5 = 记忆（使用上次保存的模式）。\n# 强制对齐会填充第一个名称字段，使分隔符和第二个字段在每个列表内各列对齐。\n# 不含 \" - \" 分隔符的名称始终原样显示。模式可在运行时切换，记忆模式会沿用该选择。\n# 媒体库与播放列表各自独立设置，搜索结果跟随所在页面。"},
+		{"[app]", "default_name_display_library", "default_name_display_library = 6", "# Default song name display mode of the Library lists - how song file names are shown in the browsing lists and the search results.\n# 0 = default (file name as is), 1 = hide the file extension, 2 = force align, 3 = hide the extension with the title before the artist, 4 = hide the extension with the title before the artist and force align, 5 = cover card (cover on the left, title over the artist and album on the right), 6 = memory (use saved mode from last session).\n# Force align pads the first name field so the separator and the second field start in the same column in every listing.\n# The cover card mode shows one song per two rows and only works outside terminal multiplexers.\n# Names without a \" - \" separator are always shown unchanged. The mode can be changed at runtime and the memory mode keeps that choice.\n# The Library and the PlayList keep separate settings and their search results follow their page.\n#\n# 媒体库列表的默认歌曲名显示模式 - 浏览列表和搜索结果中歌曲文件名的显示方式。\n# 0 = 默认（原文件名）, 1 = 隐藏文件后缀, 2 = 强制对齐, 3 = 隐藏后缀且歌名在前歌手在后, 4 = 隐藏后缀且歌名在前歌手在后并强制对齐, 5 = 封面卡片（左侧封面，右侧上行歌名下行歌手与专辑）, 6 = 记忆（使用上次保存的模式）。\n# 强制对齐会填充第一个名称字段，使分隔符和第二个字段在每个列表内各列对齐。\n# 封面卡片模式每首歌占两行，仅在终端复用器之外可用。\n# 不含 \" - \" 分隔符的名称始终原样显示。模式可在运行时切换，记忆模式会沿用该选择。\n# 媒体库与播放列表各自独立设置，搜索结果跟随所在页面。"},
 		{"[app]", "default_name_display_playlist", "default_name_display_playlist = 5", "# Default song name display mode of the PlayList - see default_name_display_library for the mode values.\n# The PlayList keeps its own setting and its search results follow it.\n#\n# 播放列表的默认歌曲名显示模式 - 模式取值见 default_name_display_library。\n# 播放列表独立设置，其搜索结果跟随该设置。"},
 		{"[app]", "sync_name_display", "sync_name_display = true", "# Sync the song name display mode between the Library and the PlayList - one mode drives both pages and switching on either page applies to both.\n# Set to false to keep separate modes, the Library setting drives the Library and the PlayList setting drives the PlayList.\n#\n# 同步媒体库与播放列表的歌曲名显示模式 - 一个模式驱动两个页面，在任一页面切换都同时生效。\n# 设为 false 时各自独立，媒体库用媒体库的设置，播放列表用播放列表的设置。"},
 		{"[app]", "session_memory", "session_memory = 3", "# Session memory - how much state to restore on startup.\n# 0 = nothing, 1 = remember the music folder, 2 = also the playlist, 3 = also resume the last played song.\n#\n# 会话记忆 - 启动时恢复多少状态。\n# 0 = 不记忆, 1 = 记住音乐文件夹, 2 = 同时记住播放列表, 3 = 同时继续播放上次的歌曲。"},
