@@ -464,15 +464,26 @@ func drawAlignedColumnCell(x, width, y int, row rowText, style string, isCursor 
 	return buf.String()
 }
 
+// alignedRowFits reports whether the aligned layout shows both name fields of
+// one row in full at the given column width, so nothing needs cutting.
+//
+// alignedRowFits 判断对齐布局在给定列宽下能否完整显示一行的两个名称字段，
+// 即无需截断。
+func alignedRowFits(row rowText, width int, widths nameWidths) bool {
+	prefixW := displayWidth(row.prefix)
+	sepCol := alignSeparatorCol(widths, prefixW, width)
+	return sepCol-prefixW-1 >= displayWidth(row.first) && width-sepCol-2 >= displayWidth(row.second)
+}
+
 // drawColumnCell draws one cell inside a column, padding it with spaces so no
 // stale content survives without touching neighbouring columns. Aligned rows
-// draw the separator at the fixed column and cut both name fields with a tail
-// ellipsis; other rows keep whole-line drawing. The cursor highlight extends
+// that fit keep the fixed separator column; rows that do not fit draw the
+// whole line and cut it with a tail ellipsis. The cursor highlight extends
 // cursorRowPad columns past the name, capped at the column width.
 //
 // drawColumnCell 绘制列内单元，用空格补齐避免残留旧内容且不碰相邻列。
-// 对齐行把分隔符画在固定列，两个名称字段尾部省略号截断；
-// 其他行保持整行绘制。光标高亮在名字右侧延伸 cursorRowPad 列，不超过列宽。
+// 放得下的对齐行保持固定分隔符列；放不下的行整行绘制并在尾部省略号截断。
+// 光标高亮在名字右侧延伸 cursorRowPad 列，不超过列宽。
 func drawColumnCell(x, width, y int, row rowText, style string, isCursor, dim bool, widths nameWidths) string {
 	if dim {
 		if isCursor {
@@ -481,10 +492,14 @@ func drawColumnCell(x, width, y int, row rowText, style string, isCursor, dim bo
 			style += "\x1b[2m"
 		}
 	}
-	if row.aligned && width >= alignMinColumns {
-		return drawAlignedColumnCell(x, width, y, row, style, isCursor, widths)
+	line := row.prefix + row.first
+	if row.aligned {
+		line = row.prefix + row.first + " - " + row.second
+		if width >= alignMinColumns && alignedRowFits(row, width, widths) {
+			return drawAlignedColumnCell(x, width, y, row, style, isCursor, widths)
+		}
 	}
-	line := truncateWithEllipsis(row.prefix+row.first, width)
+	line = truncateWithEllipsis(line, width)
 	if isCursor {
 		line += strings.Repeat(" ", min(cursorRowPad, width-displayWidth(line)))
 	}
@@ -525,6 +540,69 @@ func searchSepRow(col libraryColumn, listHeight int) int {
 	return row
 }
 
+// searchVisualOffset returns the scroll offset of a search column counted in
+// visual rows where the separator occupies one row.
+//
+// searchVisualOffset 返回搜索列按视觉行计的滚动偏移，分隔线占一行。
+func searchVisualOffset(col libraryColumn) int {
+	if col.dirCount > 0 && col.dirCount < len(col.items) && col.offset >= col.dirCount {
+		return col.offset + 1
+	}
+	return col.offset
+}
+
+// searchItemVisualRow returns the visual row index of one search result,
+// counting the separator row.
+//
+// searchItemVisualRow 返回单条搜索结果的视觉行号，分隔线占一行。
+func searchItemVisualRow(col libraryColumn, itemIdx int) int {
+	if col.dirCount > 0 && col.dirCount < len(col.items) && itemIdx >= col.dirCount {
+		return itemIdx + 1
+	}
+	return itemIdx
+}
+
+// columnRowHasContent reports whether a column draws anything on one list row:
+// an entry row or a separator row.
+//
+// columnRowHasContent 判断列在某个列表行是否绘制内容：条目行或分隔线行。
+func columnRowHasContent(geom columnGeometry, row int) bool {
+	col := geom.col
+	if col.isSearch {
+		hasSep := col.dirCount > 0 && col.dirCount < len(col.items)
+		visualRow := searchVisualOffset(col) + row
+		if hasSep && visualRow == col.dirCount {
+			return true
+		}
+		itemIdx := visualRow
+		if hasSep && visualRow > col.dirCount {
+			itemIdx = visualRow - 1
+		}
+		return itemIdx >= 0 && itemIdx < len(col.items)
+	}
+	idx := col.offset + row
+	return idx >= 0 && idx < len(col.entries)
+}
+
+// rowRightEdge returns the last screen column the separator line and the song
+// rows of the given search column may draw to. Neighbouring columns that draw
+// content on the separator row push the edge back to the cell before them; a
+// separator row no neighbour draws on reaches the right screen edge.
+//
+// rowRightEdge 返回给定搜索列分隔线与歌曲行可绘制到的最后屏幕列。分隔线行有
+// 内容的相邻列把边界推到其左侧一格；无相邻内容的分隔线行延伸到屏幕右缘。
+func rowRightEdge(geoms []columnGeometry, preview *columnGeometry, searchIdx, row, w int) int {
+	for i := searchIdx + 1; i < len(geoms); i++ {
+		if columnRowHasContent(geoms[i], row) {
+			return geoms[i].x - 1
+		}
+	}
+	if preview != nil && previewRow(geoms[len(geoms)-1].col, row) && columnRowHasContent(*preview, row) {
+		return preview.x - 1
+	}
+	return w - 1
+}
+
 // renderColumns draws the multi-column browser: the current column sits at the
 // right end of the navigation columns, ancestors to its left and are dimmed,
 // and a dimmed preview of the directory under the cursor may sit further
@@ -546,10 +624,16 @@ func (p *Library) renderColumns(w, listHeight int) string {
 		}
 	}
 	sepRow := -1
-	for _, geom := range geoms {
+	searchIdx := -1
+	for i, geom := range geoms {
 		if geom.col.isSearch {
 			sepRow = searchSepRow(geom.col, listHeight)
+			searchIdx = i
 		}
+	}
+	songEdge := w - 1
+	if searchIdx >= 0 && sepRow >= 0 {
+		songEdge = rowRightEdge(geoms, preview, searchIdx, sepRow, w)
 	}
 
 	var buf strings.Builder
@@ -557,34 +641,29 @@ func (p *Library) renderColumns(w, listHeight int) string {
 		y := row + 3
 		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K", y)
 		if row == sepRow {
-			sepX := 1
-			lineEnd := w - 1
-			for _, geom := range geoms {
-				if geom.col.isSearch {
-					sepX = geom.x
-				} else if geom.x > sepX {
-					lineEnd = min(lineEnd, geom.x-1)
-				}
-			}
-			fmt.Fprintf(&buf, "\x1b[%d;%dH\x1b[90m%s\x1b[0m", y, sepX, strings.Repeat("─", max(lineEnd-sepX+1, 1)))
+			sepX := geoms[searchIdx].x
+			fmt.Fprintf(&buf, "\x1b[%d;%dH\x1b[90m%s\x1b[0m", y, sepX, strings.Repeat("─", max(songEdge-sepX+1, 1)))
 		}
 		for i, geom := range geoms {
 			if row == sepRow && geom.col.isSearch {
 				continue
 			}
-			buf.WriteString(p.drawColumnRow(geom, row, i != last))
+			buf.WriteString(p.drawColumnRow(geom, row, i != last, songEdge))
 		}
 		if preview != nil && previewRow(geoms[last].col, row) {
-			buf.WriteString(p.drawColumnRow(*preview, row, true))
+			buf.WriteString(p.drawColumnRow(*preview, row, true, preview.x+preview.width-1))
 		}
 	}
 	return buf.String()
 }
 
-// drawColumnRow draws one visible row of a column.
+// drawColumnRow draws one visible row of a column. rightEdge is the last
+// screen column the song rows below the separator may reach; every song row
+// shares the edge decided on the separator row so they are cut uniformly.
 //
-// drawColumnRow 绘制列的一个可见行。
-func (p *Library) drawColumnRow(geom columnGeometry, row int, dim bool) string {
+// drawColumnRow 绘制列的一个可见行。rightEdge 是分隔线下歌曲行可达到的最后
+// 屏幕列；所有歌曲行共用分隔线行上判定的边界，统一截断。
+func (p *Library) drawColumnRow(geom columnGeometry, row int, dim bool, rightEdge int) string {
 	col := geom.col
 	y := row + 3
 	if col.isSearch {
@@ -609,7 +688,11 @@ func (p *Library) drawColumnRow(geom columnGeometry, row int, dim bool) string {
 			return ""
 		}
 		line, style := p.getSearchEntryLine(col.items[itemIdx], itemIdx == col.cursor)
-		return drawColumnCell(geom.x, geom.width, y, line, style, itemIdx == col.cursor, dim, geom.nameWidths)
+		width := geom.width
+		if hasSep && itemIdx >= col.dirCount {
+			width = max(rightEdge-geom.x+1, 1)
+		}
+		return drawColumnCell(geom.x, width, y, line, style, itemIdx == col.cursor, dim, geom.nameWidths)
 	}
 	idx := col.offset + row
 	if idx < 0 || idx >= len(col.entries) {
@@ -662,11 +745,12 @@ func (p *Library) previewAnchorX(geom columnGeometry) int {
 // redrawPreviewArea repaints the preview strip after a cursor move, leaving
 // the navigation columns untouched. Above the separator the repaint starts at
 // the preview anchor so a narrower preview never leaves stale cells behind;
-// below the separator it starts past the search column so song names stay
+// below the separator it starts past the drawn song row so song names stay
 // untouched.
 //
 // redrawPreviewArea 在光标移动后仅重绘预览区，不碰导航列。分隔线以上从预览
-// 锚点开始重绘，较窄的预览不留残影；分隔线以下从搜索列右侧开始，不碰歌名。
+// 锚点开始重绘，较窄的预览不留残影；分隔线以下从已绘制歌曲行之后开始，
+// 不碰歌名。
 func (p *Library) redrawPreviewArea(w, listHeight int) string {
 	if p.coverCards() {
 		return p.redrawCoverCardPreview(w, listHeight)
@@ -676,6 +760,7 @@ func (p *Library) redrawPreviewArea(w, listHeight int) string {
 		return ""
 	}
 	lastGeom := geoms[len(geoms)-1]
+	lastIdx := len(geoms) - 1
 	startX := lastGeom.x + lastGeom.width + 1
 	previewX := p.previewAnchorX(lastGeom)
 	sepRow := -1
@@ -692,6 +777,8 @@ func (p *Library) redrawPreviewArea(w, listHeight int) string {
 		clearX := startX
 		if previewRow(lastGeom.col, row) {
 			clearX = previewX
+		} else if lastGeom.col.isSearch && sepRow >= 0 {
+			clearX = max(clearX, rowRightEdge(geoms, preview, lastIdx, sepRow, w)+1)
 		}
 		fmt.Fprintf(&buf, "\x1b[%d;%dH%s", row+3, clearX, strings.Repeat(" ", max(w-clearX, 0)))
 	}
@@ -700,7 +787,7 @@ func (p *Library) redrawPreviewArea(w, listHeight int) string {
 			if !previewRow(lastGeom.col, row) {
 				continue
 			}
-			buf.WriteString(p.drawColumnRow(*preview, row, true))
+			buf.WriteString(p.drawColumnRow(*preview, row, true, preview.x+preview.width-1))
 		}
 	}
 	return buf.String()
@@ -727,26 +814,24 @@ func (p *Library) redrawColumnRow(geom columnGeometry, entryIdx int, listHeight 
 }
 
 // redrawSearchRow repaints a single search result row inside the current
-// column, keeping the separator row in account.
+// column, keeping the separator row in account. rightEdge is the last screen
+// column the song rows may reach.
 //
 // redrawSearchRow 重绘当前列内的单行搜索结果，并考虑分隔线占用的行。
-func (p *Library) redrawSearchRow(geom columnGeometry, itemIdx int) string {
+// rightEdge 是歌曲行可达到的最后屏幕列。
+func (p *Library) redrawSearchRow(geom columnGeometry, itemIdx int, rightEdge int) string {
 	col := geom.col
 	hasSep := col.dirCount > 0 && col.dirCount < len(col.items)
-	visualOffset := col.offset
-	if hasSep && col.offset >= col.dirCount {
-		visualOffset++
-	}
-	visualRow := itemIdx
-	if hasSep && itemIdx >= col.dirCount {
-		visualRow = itemIdx + 1
-	}
-	y := visualRow - visualOffset + 3
+	y := searchItemVisualRow(col, itemIdx) - searchVisualOffset(col) + 3
 	if itemIdx < 0 || itemIdx >= len(col.items) {
 		return clearColumnCell(geom.x, geom.width, y)
 	}
 	line, style := p.getSearchEntryLine(col.items[itemIdx], itemIdx == col.cursor)
-	return drawColumnCell(geom.x, geom.width, y, line, style, itemIdx == col.cursor, false, geom.nameWidths)
+	width := geom.width
+	if hasSep && itemIdx >= col.dirCount {
+		width = max(rightEdge-geom.x+1, 1)
+	}
+	return drawColumnCell(geom.x, width, y, line, style, itemIdx == col.cursor, false, geom.nameWidths)
 }
 
 // getSearchEntryLine generates the display row and style for one search result.

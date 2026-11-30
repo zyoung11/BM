@@ -338,11 +338,11 @@ func (p *Library) ensureGlobalCache() {
 }
 
 // buildGlobalCache walks the library tree and collects every audio file and
-// every directory that contains audio, together with a search index built
-// from them.
+// every directory that contains audio except the library root itself, together
+// with a search index built from them.
 //
-// buildGlobalCache 遍历媒体库树，收集全部音频文件和含音频的目录，
-// 并返回基于它们构建的搜索索引。
+// buildGlobalCache 遍历媒体库树，收集全部音频文件和含音频的目录（音乐根目录
+// 本身除外），并返回基于它们构建的搜索索引。
 func buildGlobalCache(root string) ([]string, map[string]bool, *search.Engine) {
 
 	allAudioFiles := make(map[string]bool)
@@ -394,10 +394,10 @@ func buildGlobalCache(root string) ([]string, map[string]bool, *search.Engine) {
 					if errT != nil || errI != nil || absTemp < absInitial {
 						break
 					}
-					dirWithAudio[tempPath] = true
 					if absTemp == absInitial {
 						break
 					}
+					dirWithAudio[tempPath] = true
 				}
 			}
 		}
@@ -993,15 +993,20 @@ func (p *Library) tryFastSearchMove(w, listHeight, oldCursor int) bool {
 		return false
 	}
 
-	geoms, _ := p.planColumns(w, listHeight)
+	geoms, preview := p.planColumns(w, listHeight)
 	if len(geoms) == 0 {
 		return false
 	}
 	p.app.beginFrame()
 	defer p.app.endFrame()
+	last := len(geoms) - 1
+	songEdge := w - 1
+	if sepRow := searchSepRow(geoms[last].col, listHeight); sepRow >= 0 {
+		songEdge = rowRightEdge(geoms, preview, last, sepRow, w)
+	}
 	var buf strings.Builder
-	buf.WriteString(p.redrawSearchRow(geoms[len(geoms)-1], oldCursor))
-	buf.WriteString(p.redrawSearchRow(geoms[len(geoms)-1], p.searchCursor))
+	buf.WriteString(p.redrawSearchRow(geoms[last], oldCursor, songEdge))
+	buf.WriteString(p.redrawSearchRow(geoms[last], p.searchCursor, songEdge))
 	buf.WriteString(p.redrawPreviewArea(w, listHeight))
 	fmt.Print(buf.String())
 	return true
@@ -1387,7 +1392,11 @@ func (p *Library) View() {
 	}
 
 	if p.isSearching || p.searchQuery != "" {
-		buf.WriteString(p.drawSearchFooter(w, h, fmt.Sprintf("Search: %s", p.searchQuery)))
+		footer := fmt.Sprintf("Search: %s", p.searchQuery)
+		if p.nameDisplayTimer > 0 {
+			footer = "Name: " + nameDisplayModeName(p.nameDisplayMode)
+		}
+		buf.WriteString(p.drawSearchFooter(w, h, footer))
 	} else {
 		footer := fmt.Sprintf("Path: %s", p.rootDisplayPath())
 		if p.nameDisplayTimer > 0 {
