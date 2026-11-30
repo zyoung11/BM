@@ -138,12 +138,12 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	}
 
 	coverW := coverCardCellWidth(cellW, cellH)
-	textX := geom.x + coverW + 2
-	textW := max(geom.width-coverW-2, 0)
+	textX := geom.x + coverW + 1
+	textW := max(geom.width-coverW-1, 0)
 	l1 := truncateWithEllipsis(prefix+line1, textW)
 	l2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+line2, textW)
 	if entryIdx == col.cursor {
-		hlW := max(displayWidth(l1), displayWidth(l2)) + cursorRowPad
+		hlW := min(max(displayWidth(l1), displayWidth(l2))+cursorRowPad, textW)
 		l1 += strings.Repeat(" ", max(hlW-displayWidth(l1), 0))
 		l2 += strings.Repeat(" ", max(hlW-displayWidth(l2), 0))
 	}

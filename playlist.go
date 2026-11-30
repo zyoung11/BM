@@ -598,7 +598,7 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 	trackPath := p.viewPlaylist[trackIndex]
 	title, sub := p.app.coverCardText(trackPath, false)
 	card := p.app.coverCardAsync(trackPath, cellW, cellH, false, true)
-	textX := card.width + 2
+	textX := card.width + 1
 	textW := max(w-1-textX, 0)
 
 	style := "\x1b[32m"
@@ -621,7 +621,7 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 	line1 := truncateWithEllipsis(prefix+title, textW)
 	line2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+sub, textW)
 	if trackIndex == p.cursor {
-		hlW := max(displayWidth(line1), displayWidth(line2)) + cursorRowPad
+		hlW := min(max(displayWidth(line1), displayWidth(line2))+cursorRowPad, textW)
 		line1 += strings.Repeat(" ", max(hlW-displayWidth(line1), 0))
 		line2 += strings.Repeat(" ", max(hlW-displayWidth(line2), 0))
 	}
