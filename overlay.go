@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
 
@@ -347,7 +346,7 @@ func renderHelpLine(y, x, colWidth, keysWidth int, line helpLine) {
 	}
 	if line.title != "" {
 		heading := truncateToWidthFromStart(line.title, colWidth-1)
-		dashes := max(colWidth-runewidth.StringWidth(heading)-2, 0)
+		dashes := max(colWidth-displayWidth(heading)-2, 0)
 		fmt.Printf("\x1b[%d;%dH\x1b[1m%s\x1b[0m \x1b[90m%s\x1b[0m", y, x, heading, strings.Repeat("─", dashes))
 		return
 	}
@@ -491,7 +490,7 @@ func (a *App) drawHelpPage() {
 	if zh {
 		title = "快捷键"
 	}
-	titleX := max((w-runewidth.StringWidth(title))/2, 0) + 1
+	titleX := max((w-displayWidth(title))/2, 0) + 1
 	fmt.Printf("\x1b[1;%dH\x1b[1m%s\x1b[0m", titleX, title)
 
 	blocks := collectHelpBlocks(zh)
@@ -506,8 +505,8 @@ func (a *App) drawHelpPage() {
 				if line.blank || line.title != "" {
 					continue
 				}
-				keysWidths[col] = max(keysWidths[col], runewidth.StringWidth(line.row.keys))
-				nameWidth := runewidth.StringWidth(line.row.name)
+				keysWidths[col] = max(keysWidths[col], displayWidth(line.row.keys))
+				nameWidth := displayWidth(line.row.name)
 				if line.row.search {
 					nameWidth++
 				}
@@ -537,7 +536,7 @@ func (a *App) drawHelpPage() {
 			msg = "终端过小，无法显示快捷键"
 		}
 		msg = truncateToWidthFromStart(msg, max(w-1, 1))
-		x := max((w-runewidth.StringWidth(msg))/2, 0) + 1
+		x := max((w-displayWidth(msg))/2, 0) + 1
 		fmt.Printf("\x1b[%d;%dH\x1b[90m%s\x1b[0m", max(h/2, 1), x, msg)
 	}
 
@@ -547,9 +546,9 @@ func (a *App) drawHelpPage() {
 		legend = "* 仅输入时有效"
 		hint = "按 " + strings.Join(GlobalConfig.Keymap.Global.Quit, ", ") + " 返回"
 	}
-	hintX := max((w-runewidth.StringWidth(hint))/2, 0) + 1
+	hintX := max((w-displayWidth(hint))/2, 0) + 1
 	if columns != nil {
-		legendX := max((w-runewidth.StringWidth(legend))/2, 0) + 1
+		legendX := max((w-displayWidth(legend))/2, 0) + 1
 		fmt.Printf("\x1b[%d;%dH\x1b[32m*\x1b[0m\x1b[90m%s\x1b[0m", h-1, legendX, legend[1:])
 	}
 	fmt.Printf("\x1b[%d;%dH\x1b[90m%s\x1b[0m", h, hintX, hint)
@@ -568,12 +567,12 @@ func buildQuitKeysLine(width int, confirmKey, cancelKey string, zh bool) string 
 		suffixCancel = " 取消"
 	}
 	gap := 6
-	total := runewidth.StringWidth(confirmKey+suffixConfirm) + gap + runewidth.StringWidth(cancelKey+suffixCancel)
+	total := displayWidth(confirmKey+suffixConfirm) + gap + displayWidth(cancelKey+suffixCancel)
 	if total > width {
 		suffixConfirm = ""
 		suffixCancel = ""
 		gap = 2
-		total = runewidth.StringWidth(confirmKey) + gap + runewidth.StringWidth(cancelKey)
+		total = displayWidth(confirmKey) + gap + displayWidth(cancelKey)
 	}
 	pad := max((width-total)/2, 0)
 	tail := max(width-total-pad, 0)
@@ -620,7 +619,7 @@ func (a *App) drawQuitPrompt() {
 		msg = "确定要退出吗？"
 	}
 	msg = truncateToWidthFromStart(msg, inner)
-	msgWidth := runewidth.StringWidth(msg)
+	msgWidth := displayWidth(msg)
 	msgPad := max((inner-msgWidth)/2, 0)
 	msgLine := strings.Repeat(" ", msgPad) + msg + strings.Repeat(" ", max(inner-msgWidth-msgPad, 0))
 	fmt.Printf("\x1b[%d;%dH\x1b[90m│\x1b[0m\x1b[1m%s\x1b[0m\x1b[90m│\x1b[0m", top+1, left, msgLine)

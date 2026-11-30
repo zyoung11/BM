@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,7 +26,6 @@ import (
 	"github.com/gopxl/beep/v2/speaker"
 	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
-	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 
 	"golang.org/x/sys/unix"
@@ -287,8 +287,8 @@ func (p *PlayerPage) displayEmptyState() {
 
 	msg := "PlayList is empty"
 	msg2 := "Add songs from the Library tab"
-	msgX := (w - runewidth.StringWidth(msg)) / 2
-	msg2X := (w - runewidth.StringWidth(msg2)) / 2
+	msgX := (w - displayWidth(msg)) / 2
+	msg2X := (w - displayWidth(msg2)) / 2
 	centerRow := h / 2
 
 	fmt.Printf("\x1b[%d;%dH\x1b[90m%s\x1b[0m", centerRow-1, msgX, msg)
@@ -367,7 +367,7 @@ func (p *PlayerPage) showLayoutIndicator() {
 	}
 
 	slot := layoutStr
-	if pad := layoutIndicatorSlot - runewidth.StringWidth(slot); pad > 0 {
+	if pad := layoutIndicatorSlot - displayWidth(slot); pad > 0 {
 		slot += strings.Repeat(" ", pad)
 	}
 	msgX := (w - layoutIndicatorSlot) / 2
@@ -1058,9 +1058,9 @@ func (p *PlayerPage) drawSongInfo(infoRow, centerCol, maxTextWidth int) {
 	}
 
 	colorCode := p.getColorCode()
-	titleWidth := runewidth.StringWidth(title)
-	artistWidth := runewidth.StringWidth(artist)
-	albumWidth := runewidth.StringWidth(album)
+	titleWidth := displayWidth(title)
+	artistWidth := displayWidth(artist)
+	albumWidth := displayWidth(album)
 
 	fmt.Printf("\x1b[%d;%dH\x1b[K%s\x1b[1m%s\x1b[0m", infoRow, centerCol-titleWidth/2, colorCode, title)
 	fmt.Printf("\x1b[%d;%dH\x1b[K%s%s\x1b[0m", infoRow+1, centerCol-artistWidth/2, colorCode, artist)
@@ -1152,7 +1152,7 @@ func (p *PlayerPage) drawProgressBar(row, startCol, width int, colorCode string)
 		if p.rateDisplayTimer > 0 {
 			rateVal := p.app.player.resampler.Ratio()
 			rateStr := fmt.Sprintf("%.2fx", rateVal)
-			rateWidth := runewidth.StringWidth(rateStr)
+			rateWidth := displayWidth(rateStr)
 			rateStartCol := startCol + width - rateWidth
 			if rateStartCol < startCol {
 				rateStartCol = startCol + 7
@@ -1165,7 +1165,7 @@ func (p *PlayerPage) drawProgressBar(row, startCol, width int, colorCode string)
 			if !p.app.notificationsEnabled {
 				notifIcon = GlobalConfig.ActiveIcons.NotificationOff
 			}
-			notifWidth := runewidth.StringWidth(notifIcon)
+			notifWidth := displayWidth(notifIcon)
 			notifCol := startCol + (width-notifWidth)/2
 			fmt.Printf("\x1b[%d;%dH%s%s\x1b[0m", indicatorRow, notifCol, colorCode, notifIcon)
 		}
@@ -1312,6 +1312,11 @@ func getCellSize() (width, height int, err error) {
 // 音频文件。仅在主线程读写。
 var songMetaCache = make(map[string]songMeta)
 
+// songMetaMu guards songMetaCache against the background metadata readers.
+//
+// songMetaMu 保护 songMetaCache 不被后台元数据读取并发写入。
+var songMetaMu sync.Mutex
+
 type songMeta struct {
 	title, artist, album string
 }
@@ -1322,12 +1327,44 @@ type songMeta struct {
 // getSongMetadata 返回歌曲的标题、艺术家与专辑，必要时回退到从文件名解析；
 // 结果按路径缓存。
 func getSongMetadata(flacPath string) (title, artist, album string) {
-	if m, ok := songMetaCache[flacPath]; ok {
+	songMetaMu.Lock()
+	m, ok := songMetaCache[flacPath]
+	songMetaMu.Unlock()
+	if ok {
 		return m.title, m.artist, m.album
 	}
 	title, artist, album = readSongMetadata(flacPath)
+	songMetaMu.Lock()
 	songMetaCache[flacPath] = songMeta{title, artist, album}
+	songMetaMu.Unlock()
 	return title, artist, album
+}
+
+// songMetadataAsync returns the cached metadata immediately and schedules a
+// background read plus one collapsed repaint on a miss so drawing never
+// stalls on audio files. The file name stands in until the read finishes.
+//
+// songMetadataAsync 立即返回缓存元数据，未命中时调度后台读取并合并重绘一次，
+// 绘制永不因读取音频文件而卡顿。读取完成前用文件名占位。
+func (a *App) songMetadataAsync(flacPath string) (title, artist, album string) {
+	songMetaMu.Lock()
+	m, ok := songMetaCache[flacPath]
+	songMetaMu.Unlock()
+	if ok {
+		return m.title, m.artist, m.album
+	}
+	go func() {
+		title, artist, album := readSongMetadata(flacPath)
+		songMetaMu.Lock()
+		songMetaCache[flacPath] = songMeta{title, artist, album}
+		songMetaMu.Unlock()
+		a.requestCoverRedraw()
+	}()
+	name := filepath.Base(flacPath)
+	if artist, title, _, ok := songNameParts(name); ok {
+		return title, artist, ""
+	}
+	return strings.TrimSuffix(name, filepath.Ext(name)), "", ""
 }
 
 // readSongMetadata reads and parses the tags of an audio file without caching.

@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
 )
 
 // Song name display modes for the browsing lists. The first six describe
@@ -194,8 +193,8 @@ func nameDisplayWidths(mode int, names []string) nameWidths {
 		if !aligned {
 			continue
 		}
-		widths.first = max(widths.first, runewidth.StringWidth(first))
-		widths.second = max(widths.second, runewidth.StringWidth(second))
+		widths.first = max(widths.first, displayWidth(first))
+		widths.second = max(widths.second, displayWidth(second))
 	}
 	return widths
 }
