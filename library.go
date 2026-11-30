@@ -13,7 +13,6 @@ import (
 
 	"bm/search"
 
-	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
 
@@ -947,8 +946,12 @@ func (p *Library) tryFastCursorMove(oldCursor int) bool {
 	}
 
 	newOffset := min(p.cursor, p.offset)
-	if p.cursor >= newOffset+listHeight {
-		newOffset = p.cursor - listHeight + 1
+	visibleItems := listHeight
+	if p.coverCards() {
+		visibleItems = listHeight / 3
+	}
+	if p.cursor >= newOffset+visibleItems {
+		newOffset = p.cursor - visibleItems + 1
 	}
 	if newOffset != p.offset {
 		return false
@@ -961,8 +964,8 @@ func (p *Library) tryFastCursorMove(oldCursor int) bool {
 	p.app.beginFrame()
 	defer p.app.endFrame()
 	var buf strings.Builder
-	buf.WriteString(p.redrawColumnRow(geoms[len(geoms)-1], oldCursor))
-	buf.WriteString(p.redrawColumnRow(geoms[len(geoms)-1], p.cursor))
+	buf.WriteString(p.redrawColumnRow(geoms[len(geoms)-1], oldCursor, listHeight))
+	buf.WriteString(p.redrawColumnRow(geoms[len(geoms)-1], p.cursor, listHeight))
 	buf.WriteString(p.redrawPreviewArea(w, listHeight))
 	fmt.Print(buf.String())
 	return true
@@ -1339,7 +1342,7 @@ func (p *Library) View() {
 			msg = "终端过小，无法浏览媒体库"
 		}
 		msg = truncateToWidthFromStart(msg, max(w-1, 1))
-		x := max((w-runewidth.StringWidth(msg))/2, 0) + 1
+		x := max((w-displayWidth(msg))/2, 0) + 1
 		fmt.Fprintf(&buf, "\x1b[%d;%dH\x1b[90m%s\x1b[0m", max(h/2, 1), x, msg)
 		fmt.Print(buf.String())
 		return
@@ -1365,7 +1368,9 @@ func (p *Library) View() {
 	}
 
 	effectiveHeight := listHeight
-	if isSearchView && p.searchDirCount > 0 && p.searchDirCount < len(p.filteredSongPaths) {
+	if p.coverCards() {
+		effectiveHeight = listHeight / 3
+	} else if isSearchView && p.searchDirCount > 0 && p.searchDirCount < len(p.filteredSongPaths) {
 		effectiveHeight--
 	}
 	if currentCursor < currentOffset {
@@ -1397,7 +1402,7 @@ func (p *Library) View() {
 
 	fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K", h-1)
 
-	buf.WriteString(p.drawScrollbar(listHeight, currentListLength, currentOffset))
+	buf.WriteString(p.drawScrollbar(listHeight, effectiveHeight, currentListLength, currentOffset))
 	fmt.Print(buf.String())
 }
 
@@ -1428,7 +1433,7 @@ func (p *Library) drawSearchFooter(w, h int, footerText string) string {
 	if p.isSearching {
 		runes := []rune(p.searchQuery)
 		pos := min(p.searchInputPos, len(runes))
-		cursorX := footerX + runewidth.StringWidth("Search: "+string(runes[:pos]))
+		cursorX := footerX + displayWidth("Search: "+string(runes[:pos]))
 		if cursorX <= w {
 			out += fmt.Sprintf("\x1b[%d;%dH█", h, cursorX)
 		}
@@ -1453,11 +1458,11 @@ func truncateToWidth(text string, w int) string {
 	if w <= 3 {
 		return ""
 	}
-	if runewidth.StringWidth(text) <= w {
+	if displayWidth(text) <= w {
 		return text
 	}
 	runes := []rune(text)
-	for len(runes) > 0 && runewidth.StringWidth("..."+string(runes)) > w {
+	for len(runes) > 0 && displayWidth("..."+string(runes)) > w {
 		runes = runes[1:]
 	}
 	return "..." + string(runes)
@@ -1471,11 +1476,11 @@ func truncateToWidthFromStart(text string, w int) string {
 	if w <= 3 {
 		return ""
 	}
-	if runewidth.StringWidth(text) <= w {
+	if displayWidth(text) <= w {
 		return text
 	}
 	runes := []rune(text)
-	for len(runes) > 0 && runewidth.StringWidth(string(runes)+"...") > w {
+	for len(runes) > 0 && displayWidth(string(runes)+"...") > w {
 		runes = runes[:len(runes)-1]
 	}
 	return string(runes) + "..."
@@ -1531,17 +1536,20 @@ func (p *Library) getDirEntryLine(libEntry LibraryEntry, fullPath string, isCurs
 	return row, style
 }
 
-// drawScrollbar draws a scrollbar on the right side of the screen.
+// drawScrollbar draws a scrollbar on the right side of the screen. visibleItems
+// is the number of list items one screen shows, which differs from the screen
+// rows in the cover card mode.
 //
-// drawScrollbar 在屏幕右侧绘制一个滚动条。
-func (p *Library) drawScrollbar(listHeight, totalItems, currentOffset int) string {
+// drawScrollbar 在屏幕右侧绘制一个滚动条。visibleItems 是一屏显示的列表项数，
+// 封面卡片模式下与屏幕行数不同。
+func (p *Library) drawScrollbar(listHeight, visibleItems, totalItems, currentOffset int) string {
 	w, _, _ := term.GetSize(int(os.Stdout.Fd()))
 
 	thumbSize := 0
 	thumbStart := 0
-	if totalItems > listHeight {
-		thumbSize = max(listHeight*listHeight/totalItems, 1)
-		scrollRange := totalItems - listHeight
+	if totalItems > visibleItems {
+		thumbSize = max(listHeight*visibleItems/totalItems, 1)
+		scrollRange := totalItems - visibleItems
 		thumbRange := listHeight - thumbSize
 		if scrollRange > 0 {
 			thumbStart = currentOffset * thumbRange / scrollRange
@@ -1551,7 +1559,7 @@ func (p *Library) drawScrollbar(listHeight, totalItems, currentOffset int) strin
 	var buf strings.Builder
 	for i := range listHeight {
 		cell := "│"
-		if totalItems <= listHeight {
+		if totalItems <= visibleItems {
 			cell = " "
 		} else if i >= thumbStart && i < thumbStart+thumbSize {
 			cell = "┃"

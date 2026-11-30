@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
 )
 
 // libraryColumn stores one column of the multi-column browser: either a
@@ -218,6 +217,10 @@ func truncateWithEllipsis(text string, width int) string {
 // 避免把预览列推到最右侧。光标行的对称填充在绘制时从列宽内扣除，
 // 保证列宽与光标位置无关，下一列的位置保持不动。
 func (p *Library) columnContentWidth(col libraryColumn, widths nameWidths) int {
+	if p.coverCards() {
+		cellW, cellH := terminalCellSize()
+		return coverCardColumnWidth(col, cellW, cellH)
+	}
 	width := 1
 	if col.isSearch {
 		for i, item := range col.items {
@@ -389,6 +392,14 @@ func clearColumnCell(x, width, y int) string {
 // 使高亮围绕每个名字保持对称，选中与未选中的行观感一致。
 const cursorRowPad = 2
 
+// dimCursorFg is the 256 color foreground used with reverse video for the
+// cursor row in dimmed ancestor columns. Reversed it becomes the dim
+// highlight background.
+//
+// dimCursorFg 是暗化祖先列光标行与反色一起使用的 256 色前景色。
+// 反色后它成为暗化高亮的背景。
+const dimCursorFg = "\x1b[38;5;243m"
+
 // rowText is the display text of one list row before layout. The aligned name
 // display modes split the song name into first and second; every other mode
 // keeps the whole line in first and leaves aligned unset.
@@ -410,9 +421,9 @@ type rowText struct {
 // 分隔符加第二字段测量。
 func rowDisplayWidth(row rowText, widths nameWidths) int {
 	if row.aligned {
-		return runewidth.StringWidth(row.prefix) + widths.first + 3 + runewidth.StringWidth(row.second)
+		return displayWidth(row.prefix) + widths.first + 3 + displayWidth(row.second)
 	}
-	return runewidth.StringWidth(row.prefix + row.first)
+	return displayWidth(row.prefix + row.first)
 }
 
 // alignMinColumns is the smallest column width where the aligned name display
@@ -432,17 +443,17 @@ const alignMinColumns = 10
 // 第二字段占列内剩余空间，两者都以尾部省略号截断。分隔符用光标转义定位，
 // 名称字形宽度异常也不会移动它。
 func drawAlignedColumnCell(x, width, y int, row rowText, style string, isCursor bool, widths nameWidths) string {
-	prefixW := runewidth.StringWidth(row.prefix)
+	prefixW := displayWidth(row.prefix)
 	sepCol := alignSeparatorCol(widths, prefixW, width)
 	head := row.prefix + truncateWithEllipsis(row.first, sepCol-prefixW-1)
 	tail := truncateWithEllipsis(row.second, width-sepCol-2)
 	var buf strings.Builder
 	fmt.Fprintf(&buf, "\x1b[%d;%dH%s%s", y, x, style, head)
-	if gap := sepCol - runewidth.StringWidth(head); gap > 0 {
+	if gap := sepCol - displayWidth(head); gap > 0 {
 		buf.WriteString(strings.Repeat(" ", gap))
 	}
 	fmt.Fprintf(&buf, "\x1b[%d;%dH- %s", y, x+sepCol, tail)
-	used := sepCol + 2 + runewidth.StringWidth(tail)
+	used := sepCol + 2 + displayWidth(tail)
 	end := width
 	if isCursor {
 		end = min(width, used+cursorRowPad)
@@ -464,16 +475,20 @@ func drawAlignedColumnCell(x, width, y int, row rowText, style string, isCursor 
 // 其他行保持整行绘制。光标高亮在名字右侧延伸 cursorRowPad 列，不超过列宽。
 func drawColumnCell(x, width, y int, row rowText, style string, isCursor, dim bool, widths nameWidths) string {
 	if dim {
-		style += "\x1b[2m"
+		if isCursor {
+			style += dimCursorFg
+		} else {
+			style += "\x1b[2m"
+		}
 	}
 	if row.aligned && width >= alignMinColumns {
 		return drawAlignedColumnCell(x, width, y, row, style, isCursor, widths)
 	}
 	line := truncateWithEllipsis(row.prefix+row.first, width)
 	if isCursor {
-		line += strings.Repeat(" ", min(cursorRowPad, width-runewidth.StringWidth(line)))
+		line += strings.Repeat(" ", min(cursorRowPad, width-displayWidth(line)))
 	}
-	padRight := max(width-runewidth.StringWidth(line), 0)
+	padRight := max(width-displayWidth(line), 0)
 	return fmt.Sprintf("\x1b[%d;%dH%s%s\x1b[0m%s", y, x, style, line, strings.Repeat(" ", padRight))
 }
 
@@ -520,6 +535,9 @@ func searchSepRow(col libraryColumn, listHeight int) int {
 // 光标所在目录的弱化预览列可再居其右。每行先擦除再绘制单元，
 // 保证布局变化后不留旧列残影。
 func (p *Library) renderColumns(w, listHeight int) string {
+	if p.coverCards() {
+		return p.renderCoverCardColumns(w, listHeight)
+	}
 	geoms, preview := p.planColumns(w, listHeight)
 	last := len(geoms) - 1
 	for i, geom := range geoms {
@@ -650,6 +668,9 @@ func (p *Library) previewAnchorX(geom columnGeometry) int {
 // redrawPreviewArea 在光标移动后仅重绘预览区，不碰导航列。分隔线以上从预览
 // 锚点开始重绘，较窄的预览不留残影；分隔线以下从搜索列右侧开始，不碰歌名。
 func (p *Library) redrawPreviewArea(w, listHeight int) string {
+	if p.coverCards() {
+		return p.redrawCoverCardPreview(w, listHeight)
+	}
 	geoms, preview := p.planColumns(w, listHeight)
 	if len(geoms) == 0 {
 		return ""
@@ -688,7 +709,13 @@ func (p *Library) redrawPreviewArea(w, listHeight int) string {
 // redrawColumnRow repaints a single entry row inside the current column.
 //
 // redrawColumnRow 重绘当前列内的单行条目。
-func (p *Library) redrawColumnRow(geom columnGeometry, entryIdx int) string {
+func (p *Library) redrawColumnRow(geom columnGeometry, entryIdx int, listHeight int) string {
+	if p.coverCards() {
+		var buf strings.Builder
+		cellW, cellH := terminalCellSize()
+		p.drawCoverCardEntry(&buf, geom, entryIdx-geom.col.offset, coverCardTopPad(listHeight), entryIdx, false, cellW, cellH)
+		return buf.String()
+	}
 	col := geom.col
 	y := entryIdx - col.offset + 3
 	if entryIdx < 0 || entryIdx >= len(col.entries) {

@@ -178,6 +178,16 @@ type App struct {
 	// 播放器按键切换；不会写回配置文件。
 	notificationsEnabled bool
 
+	// coverCards caches rendered cover art for the cover card name display
+	// mode, shared by the playlist and the library.
+	//
+	// coverCards 缓存封面卡片显示模式的已渲染封面，播放列表与媒体库共用。
+	coverCards         map[coverCardKey]coverCard
+	coverPending       map[coverCardKey]bool
+	coverMu            sync.Mutex
+	coverSem           chan struct{}
+	coverRedrawPending atomic.Bool
+
 	// forcedTextMode is set at startup when running inside a terminal
 	// multiplexer (tmux, zellij, GNU screen, byobu), where image protocols
 	// cannot be relied upon; the player then renders text-only and layout
@@ -1351,6 +1361,9 @@ func runApplication(dirPath string, songPath string) error {
 		switchedToRandom:     false,
 		quitChan:             make(chan struct{}),
 		notificationsEnabled: GlobalConfig.App.EnableNotifications,
+		coverCards:           make(map[coverCardKey]coverCard),
+		coverPending:         make(map[coverCardKey]bool),
+		coverSem:             make(chan struct{}, 4),
 	}
 	app.setPlaylist(playlist)
 	inMultiplexer := inTerminalMultiplexer()
