@@ -1527,7 +1527,7 @@ func (p *Library) getDirEntryLine(libEntry LibraryEntry, fullPath string, isCurs
 			row.prefix = " ✓ "
 			style += "\x1b[32m"
 		} else {
-			row.prefix = "   "
+			row.prefix = " "
 		}
 	}
 	if isCursor {

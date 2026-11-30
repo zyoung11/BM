@@ -390,7 +390,7 @@ func clearColumnCell(x, width, y int) string {
 //
 // cursorRowPad 是光标行在歌名右侧延伸的列数，与左侧图标列等宽，
 // 使高亮围绕每个名字保持对称，选中与未选中的行观感一致。
-const cursorRowPad = 2
+const cursorRowPad = 1
 
 // dimCursorFg is the 256 color foreground used with reverse video for the
 // cursor row in dimmed ancestor columns. Reversed it becomes the dim
@@ -421,9 +421,9 @@ type rowText struct {
 // 分隔符加第二字段测量。
 func rowDisplayWidth(row rowText, widths nameWidths) int {
 	if row.aligned {
-		return displayWidth(row.prefix) + widths.first + 3 + displayWidth(row.second)
+		return displayWidth(row.prefix) + widths.first + 3 + displayWidth(row.second) + 1
 	}
-	return displayWidth(row.prefix + row.first)
+	return displayWidth(row.prefix+row.first) + 1
 }
 
 // alignMinColumns is the smallest column width where the aligned name display
@@ -793,7 +793,7 @@ func (p *Library) getSearchEntryLine(fullPath string, isCursor bool) (rowText, s
 	case isDir:
 		row.prefix = " ▸ "
 	default:
-		row.prefix = "   "
+		row.prefix = " "
 	}
 
 	if isCursor {

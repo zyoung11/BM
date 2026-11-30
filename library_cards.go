@@ -54,7 +54,7 @@ func coverCardColumnWidth(col libraryColumn, cellW, cellH int) int {
 		} else {
 			name = strings.TrimSuffix(name, filepath.Ext(name))
 		}
-		width = max(width, coverW+5+displayWidth(name))
+		width = max(width, coverW+4+displayWidth(name))
 	}
 	return width
 }
