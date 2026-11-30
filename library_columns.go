@@ -464,26 +464,17 @@ func drawAlignedColumnCell(x, width, y int, row rowText, style string, isCursor 
 	return buf.String()
 }
 
-// alignedRowFits reports whether the aligned layout shows both name fields of
-// one row in full at the given column width, so nothing needs cutting.
-//
-// alignedRowFits 判断对齐布局在给定列宽下能否完整显示一行的两个名称字段，
-// 即无需截断。
-func alignedRowFits(row rowText, width int, widths nameWidths) bool {
-	prefixW := displayWidth(row.prefix)
-	sepCol := alignSeparatorCol(widths, prefixW, width)
-	return sepCol-prefixW-1 >= displayWidth(row.first) && width-sepCol-2 >= displayWidth(row.second)
-}
-
 // drawColumnCell draws one cell inside a column, padding it with spaces so no
 // stale content survives without touching neighbouring columns. Aligned rows
-// that fit keep the fixed separator column; rows that do not fit draw the
-// whole line and cut it with a tail ellipsis. The cursor highlight extends
-// cursorRowPad columns past the name, capped at the column width.
+// keep the fixed separator column and cut both name fields with a tail
+// ellipsis inside their own budgets; only rows narrower than alignMinColumns
+// fall back to whole-line drawing. The cursor highlight extends cursorRowPad
+// columns past the name, capped at the column width.
 //
 // drawColumnCell 绘制列内单元，用空格补齐避免残留旧内容且不碰相邻列。
-// 放得下的对齐行保持固定分隔符列；放不下的行整行绘制并在尾部省略号截断。
-// 光标高亮在名字右侧延伸 cursorRowPad 列，不超过列宽。
+// 对齐行保持固定分隔符列，两个名称字段在各自预算内尾部省略号截断；
+// 仅比 alignMinColumns 窄的行回退到整行绘制。光标高亮在名字右侧延伸
+// cursorRowPad 列，不超过列宽。
 func drawColumnCell(x, width, y int, row rowText, style string, isCursor, dim bool, widths nameWidths) string {
 	if dim {
 		if isCursor {
@@ -494,10 +485,10 @@ func drawColumnCell(x, width, y int, row rowText, style string, isCursor, dim bo
 	}
 	line := row.prefix + row.first
 	if row.aligned {
-		line = row.prefix + row.first + " - " + row.second
-		if width >= alignMinColumns && alignedRowFits(row, width, widths) {
+		if width >= alignMinColumns {
 			return drawAlignedColumnCell(x, width, y, row, style, isCursor, widths)
 		}
+		line = row.prefix + row.first + " - " + row.second
 	}
 	line = truncateWithEllipsis(line, width)
 	if isCursor {
