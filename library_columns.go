@@ -390,7 +390,7 @@ func clearColumnCell(x, width, y int) string {
 //
 // cursorRowPad 是光标行在歌名右侧延伸的列数，与左侧图标列等宽，
 // 使高亮围绕每个名字保持对称，选中与未选中的行观感一致。
-const cursorRowPad = 1
+const cursorRowPad = 2
 
 // dimCursorFg is the 256 color foreground used with reverse video for the
 // cursor row in dimmed ancestor columns. Reversed it becomes the dim
@@ -865,11 +865,11 @@ func (p *Library) getSearchEntryLine(fullPath string, isCursor bool) (rowText, s
 	switch {
 	case isSelected:
 		style += "\x1b[32m"
-		row.prefix = " ✓ "
+		row.prefix = "✓ "
 	case isDir:
-		row.prefix = " ▸ "
+		row.prefix = "▸ "
 	default:
-		row.prefix = " "
+		row.prefix = "  "
 	}
 
 	if isCursor {

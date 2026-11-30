@@ -611,15 +611,15 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 	if trackIndex == p.cursor {
 		style += "\x1b[7m"
 	}
-	prefix := ""
+	prefix := "✓ "
 	if p.app.IsFileCorrupted(trackPath) {
 		prefix = "⚠ "
 	}
 	for row := range 4 {
 		fmt.Fprintf(buf, "\x1b[%d;%dH\x1b[K", canvasY+row, card.width+1)
 	}
-	line1 := truncateWithEllipsis(" "+prefix+title, textW)
-	line2 := truncateWithEllipsis(" "+strings.Repeat(" ", displayWidth(prefix))+sub, textW)
+	line1 := truncateWithEllipsis(prefix+title, textW)
+	line2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+sub, textW)
 	if trackIndex == p.cursor {
 		hlW := min(max(displayWidth(line1), displayWidth(line2))+cursorRowPad, textW)
 		line1 += strings.Repeat(" ", max(hlW-displayWidth(line1), 0))
@@ -657,9 +657,9 @@ func (p *PlayList) drawTrackListRow(buf *strings.Builder, w, screenRow, trackInd
 		style += "\x1b[7m"
 	}
 
-	row.prefix = " ✓ "
+	row.prefix = "✓ "
 	if p.app.IsFileCorrupted(trackPath) {
-		row.prefix = " ⚠ "
+		row.prefix = "⚠ "
 	}
 	buf.WriteString(drawColumnCell(1, w-2, y, row, style, trackIndex == p.cursor, false, p.nameWidths))
 }

@@ -1526,17 +1526,17 @@ func (p *Library) getDirEntryLine(libEntry LibraryEntry, fullPath string, isCurs
 		}
 		row.first += "/"
 		if isDirPartiallySelected {
-			row.prefix = " ✓ "
+			row.prefix = "✓ "
 			style += "\x1b[32m"
 		} else {
-			row.prefix = " ▸ "
+			row.prefix = "▸ "
 		}
 	} else {
 		if p.selected[fullPath] {
-			row.prefix = " ✓ "
+			row.prefix = "✓ "
 			style += "\x1b[32m"
 		} else {
-			row.prefix = " "
+			row.prefix = "  "
 		}
 	}
 	if isCursor {

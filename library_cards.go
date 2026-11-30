@@ -106,7 +106,7 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	line1, line2 := p.app.coverCardText(fullPath, libEntry.isDir)
 
 	style := "\x1b[0m"
-	prefix := ""
+	prefix := "  "
 	if libEntry.isDir {
 		isSelected := false
 		if cached, ok := p.dirSelectionCache[fullPath]; ok {
@@ -141,8 +141,8 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	coverW := coverCardCellWidth(cellW, cellH)
 	textX := geom.x + coverW + 1
 	textW := max(geom.width-coverW-2, 0)
-	l1 := truncateWithEllipsis(" "+prefix+line1, textW)
-	l2 := truncateWithEllipsis(" "+strings.Repeat(" ", displayWidth(prefix))+line2, textW)
+	l1 := truncateWithEllipsis(prefix+line1, textW)
+	l2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+line2, textW)
 	if entryIdx == col.cursor {
 		hlW := min(max(displayWidth(l1), displayWidth(l2))+cursorRowPad, textW)
 		l1 += strings.Repeat(" ", max(hlW-displayWidth(l1), 0))
