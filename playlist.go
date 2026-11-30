@@ -618,18 +618,18 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 	for row := range 4 {
 		fmt.Fprintf(buf, "\x1b[%d;%dH\x1b[K", canvasY+row, card.width+1)
 	}
-	line1 := truncateWithEllipsis(prefix+title, textW)
-	line2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+sub, textW)
+	line1 := truncateWithEllipsis(" "+prefix+title, textW)
+	line2 := truncateWithEllipsis(" "+strings.Repeat(" ", displayWidth(prefix))+sub, textW)
 	if trackIndex == p.cursor {
 		hlW := min(max(displayWidth(line1), displayWidth(line2))+cursorRowPad, textW)
 		line1 += strings.Repeat(" ", max(hlW-displayWidth(line1), 0))
 		line2 += strings.Repeat(" ", max(hlW-displayWidth(line2), 0))
 	}
-	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y, textX, style, line1)
-	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y+1, textX, style, line2)
 	if card.seq != "" {
 		fmt.Fprintf(buf, "\x1b[%d;1H%s", canvasY, card.seq)
 	}
+	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y, textX, style, line1)
+	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y+1, textX, style, line2)
 }
 
 // drawTrackListRow renders one playlist row into buf.
@@ -657,9 +657,9 @@ func (p *PlayList) drawTrackListRow(buf *strings.Builder, w, screenRow, trackInd
 		style += "\x1b[7m"
 	}
 
-	row.prefix = "✓ "
+	row.prefix = " ✓ "
 	if p.app.IsFileCorrupted(trackPath) {
-		row.prefix = "⚠ "
+		row.prefix = " ⚠ "
 	}
 	buf.WriteString(drawColumnCell(1, w-2, y, row, style, trackIndex == p.cursor, false, p.nameWidths))
 }

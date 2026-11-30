@@ -54,7 +54,7 @@ func coverCardColumnWidth(col libraryColumn, cellW, cellH int) int {
 		} else {
 			name = strings.TrimSuffix(name, filepath.Ext(name))
 		}
-		width = max(width, coverW+2+displayWidth(name))
+		width = max(width, coverW+5+displayWidth(name))
 	}
 	return width
 }
@@ -105,7 +105,7 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	line1, line2 := p.app.coverCardText(fullPath, libEntry.isDir)
 
 	style := "\x1b[0m"
-	prefix := "  "
+	prefix := ""
 	if libEntry.isDir {
 		isSelected := false
 		if cached, ok := p.dirSelectionCache[fullPath]; ok {
@@ -138,10 +138,10 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	}
 
 	coverW := coverCardCellWidth(cellW, cellH)
-	textX := geom.x + coverW + 1
+	textX := geom.x + coverW
 	textW := max(geom.width-coverW-1, 0)
-	l1 := truncateWithEllipsis(prefix+line1, textW)
-	l2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+line2, textW)
+	l1 := truncateWithEllipsis(" "+prefix+line1, textW)
+	l2 := truncateWithEllipsis(" "+strings.Repeat(" ", displayWidth(prefix))+line2, textW)
 	if entryIdx == col.cursor {
 		hlW := min(max(displayWidth(l1), displayWidth(l2))+cursorRowPad, textW)
 		l1 += strings.Repeat(" ", max(hlW-displayWidth(l1), 0))
@@ -151,12 +151,12 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	for row := range 4 {
 		fmt.Fprintf(buf, "\x1b[%d;%dH%s", canvasY+row, geom.x+coverW+1, fill)
 	}
-	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y, textX, style, l1)
-	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y+1, textX, style, l2)
 	card := p.app.coverCardAsync(fullPath, cellW, cellH, dim, true)
 	if card.seq != "" {
 		fmt.Fprintf(buf, "\x1b[%d;%dH%s", canvasY, geom.x, card.seq)
 	}
+	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y, textX, style, l1)
+	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y+1, textX, style, l2)
 }
 
 // redrawCoverCardPreview repaints the preview strip of the cover card mode

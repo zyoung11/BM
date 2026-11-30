@@ -789,11 +789,11 @@ func (p *Library) getSearchEntryLine(fullPath string, isCursor bool) (rowText, s
 	switch {
 	case isSelected:
 		style += "\x1b[32m"
-		row.prefix = "✓ "
+		row.prefix = " ✓ "
 	case isDir:
-		row.prefix = "▸ "
+		row.prefix = " ▸ "
 	default:
-		row.prefix = "  "
+		row.prefix = "   "
 	}
 
 	if isCursor {
