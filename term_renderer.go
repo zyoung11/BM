@@ -120,16 +120,18 @@ func DetectTerminalProtocol() Protocol {
 }
 
 func RenderImage(img image.Image, widthChars, heightChars int) error {
-	return renderImageTo(os.Stdout, img, widthChars, heightChars)
+	return renderImageTo(os.Stdout, img, widthChars, heightChars, false)
 }
 
 // renderImageTo encodes one image for the detected protocol into w. It is the
 // buffered variant of RenderImage used when the sequence is cached instead of
-// written straight to the terminal.
+// written straight to the terminal. uniform selects the shared uniform
+// palette for sixel output; other protocols ignore it.
 //
 // renderImageTo 把一个图像按检测到的协议编码进 w。它是 RenderImage 的缓冲变体，
-// 用于缓存序列而非直接写入终端。
-func renderImageTo(w io.Writer, img image.Image, widthChars, heightChars int) error {
+// 用于缓存序列而非直接写入终端。uniform 为 sixel 输出选择共享均匀色表，
+// 其他协议忽略该参数。
+func renderImageTo(w io.Writer, img image.Image, widthChars, heightChars int, uniform bool) error {
 	protocol := DetectTerminalProtocol()
 
 	switch protocol {
@@ -138,9 +140,9 @@ func renderImageTo(w io.Writer, img image.Image, widthChars, heightChars int) er
 	case ProtocolITerm2:
 		return renderITerm2Image(w, img, widthChars, heightChars)
 	case ProtocolSixel:
-		return renderSixelImage(w, img)
+		return renderSixelImage(w, img, uniform)
 	default:
-		return renderSixelImage(w, img)
+		return renderSixelImage(w, img, uniform)
 	}
 }
 
@@ -266,6 +268,8 @@ func renderITerm2Image(w io.Writer, img image.Image, widthChars, heightChars int
 	return nil
 }
 
-func renderSixelImage(w io.Writer, img image.Image) error {
-	return NewEncoder(w).Encode(img)
+func renderSixelImage(w io.Writer, img image.Image, uniform bool) error {
+	enc := NewEncoder(w)
+	enc.Uniform = uniform
+	return enc.Encode(img)
 }

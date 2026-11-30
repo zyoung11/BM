@@ -48,6 +48,12 @@ type sixelPalette struct {
 	cube   [32768]uint16
 }
 
+// buildAdaptivePalette builds a per image color table with a median cut over
+// a small sample and a nearest color lookup table. It is the original quality
+// path used by the player page and the playlist cover cards.
+//
+// buildAdaptivePalette 基于小样本的中位切分为每张图构建色表与最近色查找表。
+// 这是播放页与播放列表封面卡片使用的原始高质量路径。
 func buildAdaptivePalette(img image.Image) *sixelPalette {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
@@ -89,11 +95,10 @@ func buildAdaptivePalette(img image.Image) *sixelPalette {
 				bCenter := bi*8 + 4
 				bestIdx := 0
 				bestDist := int(^uint(0) >> 1)
-				for i, c := range p.colors {
-					cr, cg, cb, _ := c.RGBA()
-					dr := int(cr>>8) - rCenter
-					dg := int(cg>>8) - gCenter
-					db := int(cb>>8) - bCenter
+				for i := range nc {
+					dr := rCenter - int(p.palRGB[i][0])
+					dg := gCenter - int(p.palRGB[i][1])
+					db := bCenter - int(p.palRGB[i][2])
 					dist := dr*dr + dg*dg + db*db
 					if dist < bestDist {
 						bestDist = dist
@@ -104,7 +109,62 @@ func buildAdaptivePalette(img image.Image) *sixelPalette {
 			}
 		}
 	}
+	return p
+}
 
+// sharedPalette is the fixed color table every cover render quantizes
+// against. It is built once so encoding is a table lookup and every image
+// shares one small color table definition.
+//
+// sharedPalette 是所有封面渲染共用的固定色表。只构建一次，编码只需查表，
+// 且所有图共享一个小的色表定义。
+var sharedPalette = sync.OnceValue(buildUniformPalette)
+
+// buildUniformPalette builds a fixed 8x8x8 color grid with a nearest color
+// lookup table. 512 colors with the encoder's error diffusion approach the
+// adaptive palette on cover art while encoding stays a table lookup.
+//
+// buildUniformPalette 构建固定的 8x8x8 颜色网格与最近色查找表。512 色配合
+// 编码器的误差扩散，在封面上接近自适应色表，而编码保持查表速度。
+func buildUniformPalette() *sixelPalette {
+	const nr, ng, nb = 8, 8, 8
+	nc := nr * ng * nb
+	p := &sixelPalette{nc: nc, colors: make([]color.Color, nc), palRGB: make([][3]uint8, nc)}
+	idx := 0
+	for r := range nr {
+		for g := range ng {
+			for b := range nb {
+				rr := uint8(r * 255 / (nr - 1))
+				gg := uint8(g * 255 / (ng - 1))
+				bb := uint8(b * 255 / (nb - 1))
+				p.colors[idx] = color.RGBA{R: rr, G: gg, B: bb, A: 255}
+				p.palRGB[idx] = [3]uint8{rr, gg, bb}
+				idx++
+			}
+		}
+	}
+	for ri := range 32 {
+		rCenter := ri*8 + 4
+		for gi := range 32 {
+			gCenter := gi*8 + 4
+			for bi := range 32 {
+				bCenter := bi*8 + 4
+				bestIdx := 0
+				bestDist := int(^uint(0) >> 1)
+				for i := range nc {
+					dr := rCenter - int(p.palRGB[i][0])
+					dg := gCenter - int(p.palRGB[i][1])
+					db := bCenter - int(p.palRGB[i][2])
+					dist := dr*dr + dg*dg + db*db
+					if dist < bestDist {
+						bestDist = dist
+						bestIdx = i
+					}
+				}
+				p.cube[ri*1024+gi*32+bi] = uint16(bestIdx)
+			}
+		}
+	}
 	return p
 }
 
@@ -118,6 +178,13 @@ type Encoder struct {
 	Width  int
 	Height int
 	Colors int
+
+	// Uniform selects the shared uniform grid palette instead of the adaptive
+	// per image palette. The library cover cards use it for fast encoding.
+	//
+	// Uniform 选择共享的均匀网格色表，代替每张图的自适应色表。
+	// 媒体库封面卡片用它换取编码速度。
+	Uniform bool
 
 	Workers int
 }
@@ -152,9 +219,14 @@ func (e *Encoder) Encode(img image.Image) error {
 	draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Src)
 	data := rgba.Pix
 
-	pal := buildAdaptivePalette(img)
-	if pal == nil {
-		return nil
+	var pal *sixelPalette
+	if e.Uniform {
+		pal = sharedPalette()
+	} else {
+		pal = buildAdaptivePalette(img)
+		if pal == nil {
+			return nil
+		}
 	}
 
 	estSize := max(width*height/2, 65536)
