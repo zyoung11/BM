@@ -365,6 +365,17 @@ func (p *Library) planColumns(w, listHeight int) ([]columnGeometry, *columnGeome
 // searchFolderWidth 测量搜索列分隔线上方文件夹区的宽度。
 // 预览列以此定位，横线下的长歌名不会推动预览位置。
 func (p *Library) searchFolderWidth(col libraryColumn, widths nameWidths) int {
+	if p.coverCards() {
+		cellW, cellH := terminalCellSize()
+		width := 1
+		for i := range col.items {
+			if col.dirCount > 0 && i >= col.dirCount {
+				break
+			}
+			width = max(width, p.coverCardItemWidth(col.items[i], p.globalDirSet[col.items[i]], cellW, cellH))
+		}
+		return width
+	}
 	width := 1
 	for i, item := range col.items {
 		if col.dirCount > 0 && i >= col.dirCount {
@@ -553,12 +564,35 @@ func searchItemVisualRow(col libraryColumn, itemIdx int) int {
 	return itemIdx
 }
 
-// columnRowHasContent reports whether a column draws anything on one list row:
-// an entry row or a separator row.
+// searchSepListRow returns the list row of the separator line of a search
+// column in both row layouts: one row per entry or three rows per cover card,
+// or -1 when the separator is not visible.
 //
-// columnRowHasContent 判断列在某个列表行是否绘制内容：条目行或分隔线行。
-func columnRowHasContent(geom columnGeometry, row int) bool {
+// searchSepListRow 返回搜索列分隔线在列表区的行号，兼容整行与封面卡片两种
+// 布局，不可见时返回 -1。
+func (p *Library) searchSepListRow(col libraryColumn, listHeight, topPad int) int {
+	if !col.isSearch || col.dirCount <= 0 || col.dirCount >= len(col.items) {
+		return -1
+	}
+	if p.coverCards() {
+		row := (col.dirCount-col.offset)*3 + topPad
+		if row < 0 || row >= listHeight {
+			return -1
+		}
+		return row
+	}
+	return searchSepRow(col, listHeight)
+}
+
+// columnRowHasContent reports whether a column draws anything on one list row:
+// an entry row, a card row or a separator row.
+//
+// columnRowHasContent 判断列在某个列表行是否绘制内容：条目行、卡片行或分隔线行。
+func (p *Library) columnRowHasContent(geom columnGeometry, row, topPad int) bool {
 	col := geom.col
+	if p.coverCards() {
+		return p.coverCardRowHasContent(col, row, topPad)
+	}
 	if col.isSearch {
 		hasSep := col.dirCount > 0 && col.dirCount < len(col.items)
 		visualRow := searchVisualOffset(col) + row
@@ -575,6 +609,17 @@ func columnRowHasContent(geom columnGeometry, row int) bool {
 	return idx >= 0 && idx < len(col.entries)
 }
 
+// previewRowHasContent reports whether the preview column draws on one list
+// row of the given navigation column.
+//
+// previewRowHasContent 判断预览列在给定导航列的某个列表行是否绘制内容。
+func (p *Library) previewRowHasContent(navCol libraryColumn, preview columnGeometry, row, topPad int) bool {
+	if p.coverCards() {
+		return p.coverCardRowHasContent(preview.col, row, topPad)
+	}
+	return previewRow(navCol, row) && p.columnRowHasContent(preview, row, topPad)
+}
+
 // rowRightEdge returns the last screen column the separator line and the song
 // rows of the given search column may draw to. Neighbouring columns that draw
 // content on the separator row push the edge back to the cell before them; a
@@ -582,13 +627,13 @@ func columnRowHasContent(geom columnGeometry, row int) bool {
 //
 // rowRightEdge 返回给定搜索列分隔线与歌曲行可绘制到的最后屏幕列。分隔线行有
 // 内容的相邻列把边界推到其左侧一格；无相邻内容的分隔线行延伸到屏幕右缘。
-func rowRightEdge(geoms []columnGeometry, preview *columnGeometry, searchIdx, row, w int) int {
+func (p *Library) rowRightEdge(geoms []columnGeometry, preview *columnGeometry, searchIdx, row, w, topPad int) int {
 	for i := searchIdx + 1; i < len(geoms); i++ {
-		if columnRowHasContent(geoms[i], row) {
+		if p.columnRowHasContent(geoms[i], row, topPad) {
 			return geoms[i].x - 1
 		}
 	}
-	if preview != nil && previewRow(geoms[len(geoms)-1].col, row) && columnRowHasContent(*preview, row) {
+	if preview != nil && p.previewRowHasContent(geoms[len(geoms)-1].col, *preview, row, topPad) {
 		return preview.x - 1
 	}
 	return w - 1
@@ -624,7 +669,7 @@ func (p *Library) renderColumns(w, listHeight int) string {
 	}
 	songEdge := w - 1
 	if searchIdx >= 0 && sepRow >= 0 {
-		songEdge = rowRightEdge(geoms, preview, searchIdx, sepRow, w)
+		songEdge = p.rowRightEdge(geoms, preview, searchIdx, sepRow, w, 0)
 	}
 
 	var buf strings.Builder
@@ -769,7 +814,7 @@ func (p *Library) redrawPreviewArea(w, listHeight int) string {
 		if previewRow(lastGeom.col, row) {
 			clearX = previewX
 		} else if lastGeom.col.isSearch && sepRow >= 0 {
-			clearX = max(clearX, rowRightEdge(geoms, preview, lastIdx, sepRow, w)+1)
+			clearX = max(clearX, p.rowRightEdge(geoms, preview, lastIdx, sepRow, w, 0)+1)
 		}
 		fmt.Fprintf(&buf, "\x1b[%d;%dH%s", row+3, clearX, strings.Repeat(" ", max(w-clearX, 0)))
 	}
@@ -791,7 +836,7 @@ func (p *Library) redrawColumnRow(geom columnGeometry, entryIdx int, listHeight 
 	if p.coverCards() {
 		var buf strings.Builder
 		cellW, cellH := terminalCellSize()
-		p.drawCoverCardEntry(&buf, geom, entryIdx-geom.col.offset, coverCardTopPad(listHeight), entryIdx, false, cellW, cellH)
+		p.drawCoverCardEntry(&buf, geom, entryIdx-geom.col.offset, 0, coverCardTopPad(listHeight), entryIdx, false, cellW, cellH)
 		return buf.String()
 	}
 	col := geom.col
@@ -810,9 +855,27 @@ func (p *Library) redrawColumnRow(geom columnGeometry, entryIdx int, listHeight 
 //
 // redrawSearchRow 重绘当前列内的单行搜索结果，并考虑分隔线占用的行。
 // rightEdge 是歌曲行可达到的最后屏幕列。
-func (p *Library) redrawSearchRow(geom columnGeometry, itemIdx int, rightEdge int) string {
+func (p *Library) redrawSearchRow(geom columnGeometry, itemIdx int, rightEdge, listHeight int) string {
 	col := geom.col
 	hasSep := col.dirCount > 0 && col.dirCount < len(col.items)
+	if p.coverCards() {
+		var buf strings.Builder
+		cellW, cellH := terminalCellSize()
+		shift := 0
+		if hasSep && itemIdx >= col.dirCount {
+			shift = 2
+		}
+		cardGeom := geom
+		if hasSep {
+			if shift > 0 {
+				cardGeom.width = max(rightEdge-geom.x+1, 1)
+			} else {
+				cardGeom.width = p.searchFolderWidth(col, geom.nameWidths)
+			}
+		}
+		p.drawCoverCardEntry(&buf, cardGeom, itemIdx-col.offset, shift, coverCardTopPad(listHeight), itemIdx, false, cellW, cellH)
+		return buf.String()
+	}
 	y := searchItemVisualRow(col, itemIdx) - searchVisualOffset(col) + 3
 	if itemIdx < 0 || itemIdx >= len(col.items) {
 		return clearColumnCell(geom.x, geom.width, y)

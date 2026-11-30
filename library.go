@@ -980,8 +980,15 @@ func (p *Library) tryFastCursorMove(oldCursor int) bool {
 func (p *Library) tryFastSearchMove(w, listHeight, oldCursor int) bool {
 	dirCount := p.searchDirCount
 	hasSep := dirCount > 0 && dirCount < len(p.filteredSongPaths)
+	topPad := 0
 	effectiveHeight := listHeight
-	if hasSep {
+	if p.coverCards() {
+		topPad = coverCardTopPad(listHeight)
+		effectiveHeight = listHeight / 3
+		if hasSep {
+			effectiveHeight = (listHeight - 1) / 3
+		}
+	} else if hasSep {
 		effectiveHeight--
 	}
 
@@ -1001,12 +1008,12 @@ func (p *Library) tryFastSearchMove(w, listHeight, oldCursor int) bool {
 	defer p.app.endFrame()
 	last := len(geoms) - 1
 	songEdge := w - 1
-	if sepRow := searchSepRow(geoms[last].col, listHeight); sepRow >= 0 {
-		songEdge = rowRightEdge(geoms, preview, last, sepRow, w)
+	if sepRow := p.searchSepListRow(geoms[last].col, listHeight, topPad); sepRow >= 0 {
+		songEdge = p.rowRightEdge(geoms, preview, last, sepRow, w, topPad)
 	}
 	var buf strings.Builder
-	buf.WriteString(p.redrawSearchRow(geoms[last], oldCursor, songEdge))
-	buf.WriteString(p.redrawSearchRow(geoms[last], p.searchCursor, songEdge))
+	buf.WriteString(p.redrawSearchRow(geoms[last], oldCursor, songEdge, listHeight))
+	buf.WriteString(p.redrawSearchRow(geoms[last], p.searchCursor, songEdge, listHeight))
 	buf.WriteString(p.redrawPreviewArea(w, listHeight))
 	fmt.Print(buf.String())
 	return true
@@ -1373,9 +1380,13 @@ func (p *Library) View() {
 	}
 
 	effectiveHeight := listHeight
+	hasSepRows := isSearchView && p.searchDirCount > 0 && p.searchDirCount < len(p.filteredSongPaths)
 	if p.coverCards() {
 		effectiveHeight = listHeight / 3
-	} else if isSearchView && p.searchDirCount > 0 && p.searchDirCount < len(p.filteredSongPaths) {
+		if hasSepRows {
+			effectiveHeight = (listHeight - 1) / 3
+		}
+	} else if hasSepRows {
 		effectiveHeight--
 	}
 	if currentCursor < currentOffset {
