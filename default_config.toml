@@ -187,6 +187,20 @@ default_cover_path = "~/.config/BM/default.jpg"
 # 优先选择文件名包含封面相关关键词的图片（cover、folder、album等）
 enable_folder_covers = true
 
+# Prefer the folder cover image - a directory uses its own cover image (cover, folder, album
+# and similar names win) before falling back to the song covers inside.
+#
+# 优先使用文件夹封面图 - 目录优先使用自身的封面图（cover、folder、album 等命名优先），
+# 再回退到内部歌曲的封面。
+folder_cover_image = true
+
+# Fallback cover of a directory without its own cover image - which song supplies the cover.
+# 0 = default order, 1 = newest modified song, 2 = follow the library sort mode.
+#
+# 无自身封面图的目录的回退封面 - 由哪首歌提供封面。
+# 0 = 默认顺序, 1 = 最新修改的歌曲, 2 = 跟随媒体库排序方式。
+folder_cover_mode = 1
+
 # Icon set - which icon set to use for player UI elements (play, pause, progress bar, etc.).
 # Set to "auto" to auto-detect based on $TERM and $TERM_PROGRAM.
 # Set to a named set like "default" or "nerd_font" to use that specific set.

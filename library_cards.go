@@ -29,6 +29,9 @@ func (a *App) coverCardText(fullPath string, isDir bool) (string, string) {
 	if title == "" {
 		title = strings.TrimSuffix(filepath.Base(fullPath), filepath.Ext(fullPath))
 	}
+	if _, fileTitle, _, ok := songNameParts(filepath.Base(fullPath)); ok && displayWidth(fileTitle) > displayWidth(title) {
+		title = fileTitle
+	}
 	sub := artist
 	if album != "" {
 		if sub != "" {
@@ -40,21 +43,19 @@ func (a *App) coverCardText(fullPath string, isDir bool) (string, string) {
 }
 
 // coverCardColumnWidth measures the display width one column needs for its
-// cover card rows from the file names, so measuring never reads audio files.
+// cover card rows from the actual display lines. Metadata is read
+// asynchronously so measuring never stalls and the width refines as the
+// background reads land.
 //
-// coverCardColumnWidth 从文件名测量一列封面卡片行所需的显示宽度，
-// 测量过程不读取音频文件。
-func coverCardColumnWidth(col libraryColumn, cellW, cellH int) int {
+// coverCardColumnWidth 按实际显示文本测量一列封面卡片行所需的宽度。
+// 元数据异步读取，测量不阻塞，宽度随后台读取完成而精确。
+func (p *Library) coverCardColumnWidth(col libraryColumn, cellW, cellH int) int {
 	coverW := coverCardCellWidth(cellW, cellH)
 	width := 1
 	for _, libEntry := range col.entries {
-		name := libEntry.entry.Name()
-		if libEntry.isDir {
-			name += "/"
-		} else {
-			name = strings.TrimSuffix(name, filepath.Ext(name))
-		}
-		width = max(width, coverW+4+displayWidth(name))
+		fullPath := filepath.Join(col.path, libEntry.entry.Name())
+		line1, line2 := p.app.coverCardText(fullPath, libEntry.isDir)
+		width = max(width, coverW+4+max(displayWidth(line1), displayWidth(line2)))
 	}
 	return width
 }
@@ -151,7 +152,7 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	for row := range 4 {
 		fmt.Fprintf(buf, "\x1b[%d;%dH%s", canvasY+row, geom.x+coverW+1, fill)
 	}
-	card := p.app.coverCardAsync(fullPath, cellW, cellH, dim, true)
+	card := p.app.coverCardAsync(fullPath, cellW, cellH, dim, true, p.sortMode)
 	if card.seq != "" {
 		fmt.Fprintf(buf, "\x1b[%d;%dH%s", canvasY, geom.x, card.seq)
 	}
@@ -237,6 +238,6 @@ func (p *Library) renderCoverCardColumns(w, listHeight int) string {
 	cur := geoms[last].col
 	paths := entryPathsInRange(cur, cur.offset-visibleItems, cur.offset)
 	paths = append(paths, entryPathsInRange(cur, cur.offset+visibleItems, cur.offset+visibleItems*2)...)
-	p.app.prefetchCoverCards(paths, cellW, cellH, true)
+	p.app.prefetchCoverCards(paths, cellW, cellH, true, p.sortMode)
 	return buf.String()
 }

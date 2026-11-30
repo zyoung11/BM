@@ -500,7 +500,7 @@ func (p *PlayList) View() {
 		paths := make([]string, 0, visibleItems*2)
 		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
 		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
-		p.app.prefetchCoverCards(paths, cellW, cellH, true)
+		p.app.prefetchCoverCards(paths, cellW, cellH, true, 0)
 	} else {
 		for i := range listHeight {
 			p.drawTrackListRow(&buf, w, i, p.offset+i)
@@ -597,7 +597,7 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 	}
 	trackPath := p.viewPlaylist[trackIndex]
 	title, sub := p.app.coverCardText(trackPath, false)
-	card := p.app.coverCardAsync(trackPath, cellW, cellH, false, true)
+	card := p.app.coverCardAsync(trackPath, cellW, cellH, false, true, 0)
 	textX := card.width + 1
 	textW := max(w-1-textX, 0)
 
@@ -698,7 +698,7 @@ func (p *PlayList) tryFastCursorMove(oldCursor int) bool {
 		paths := make([]string, 0, visibleItems*2)
 		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
 		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
-		p.app.prefetchCoverCards(paths, cellW, cellH, true)
+		p.app.prefetchCoverCards(paths, cellW, cellH, true, 0)
 	} else {
 		p.drawTrackListRow(&buf, w, oldCursor-p.offset, oldCursor)
 		p.drawTrackListRow(&buf, w, p.cursor-p.offset, p.cursor)

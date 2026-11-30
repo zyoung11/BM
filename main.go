@@ -126,6 +126,7 @@ type App struct {
 	// 读取方（MPRIS）重新发布派生元数据。其他 goroutine 必须使用 PlaylistLen，
 	// 不得直接读取本字段。
 	Playlist        []string
+	playlistMu      sync.Mutex
 	playlistLen     atomic.Int64
 	LibraryPath     string        // Root path of the music library. / 音乐库的根路径。
 	currentSongPath string        // Path of the currently playing song. / 当前播放歌曲的路径。
@@ -291,13 +292,25 @@ func (a *App) stopPlaybackAndClear() {
 // 保证排入的歌曲始终来自当前歌单。CanGoNext/CanGoPrevious 翻转时发送
 // PropertiesChanged 信号。
 func (a *App) setPlaylist(pl []string) {
-	old := a.playlistLen.Load()
+	a.playlistMu.Lock()
 	a.Playlist = pl
+	a.playlistMu.Unlock()
+	old := a.playlistLen.Load()
 	a.playlistLen.Store(int64(len(pl)))
 	a.invalidatePendingNext()
 	if a.mprisServer != nil && (old > 1) != (int64(len(pl)) > 1) {
 		a.mprisServer.UpdateProperties()
 	}
+}
+
+// playlistContains reports whether one song is in the playlist. It is safe to
+// call from background workers.
+//
+// playlistContains 报告一首歌是否在播放列表中。可从后台协程安全调用。
+func (a *App) playlistContains(songPath string) bool {
+	a.playlistMu.Lock()
+	defer a.playlistMu.Unlock()
+	return slices.Contains(a.Playlist, songPath)
 }
 
 // PlaylistLen returns the current playlist length. Safe to call from any

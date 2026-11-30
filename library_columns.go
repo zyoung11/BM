@@ -219,7 +219,7 @@ func truncateWithEllipsis(text string, width int) string {
 func (p *Library) columnContentWidth(col libraryColumn, widths nameWidths) int {
 	if p.coverCards() {
 		cellW, cellH := terminalCellSize()
-		return coverCardColumnWidth(col, cellW, cellH)
+		return p.coverCardColumnWidth(col, cellW, cellH)
 	}
 	width := 1
 	if col.isSearch {

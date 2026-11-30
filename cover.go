@@ -5,6 +5,7 @@ import (
 	"image/draw"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,27 +41,55 @@ func folderCoverOf(dir string) image.Image {
 	return getFolderCoverImage(filepath.Join(dir, "_"))
 }
 
-// firstEmbeddedCover walks one directory tree depth first and returns the
-// first embedded cover art it finds so a folder without its own cover shows
-// the art of the songs inside.
+// firstEmbeddedCover walks one directory tree and returns the embedded cover
+// art picked by the configured folder cover mode: default order, newest
+// modified song, or the library sort order. The selected sort puts songs in
+// the playlist first.
 //
-// firstEmbeddedCover 深度优先遍历目录树，返回找到的第一张内嵌封面，
-// 使无自身封面的文件夹显示其内部歌曲的封面。
-func firstEmbeddedCover(dir string) image.Image {
-	entries := readLibraryEntries(dir)
-	for _, libEntry := range entries {
-		if !libEntry.isDir {
-			continue
-		}
-		if img := firstEmbeddedCover(filepath.Join(dir, libEntry.entry.Name())); img != nil {
-			return img
+// firstEmbeddedCover 遍历目录树，按配置的文件夹封面模式返回内嵌封面：
+// 默认顺序、最新修改的歌曲，或媒体库排序顺序。选中排序时播放列表中的歌曲优先。
+func (a *App) firstEmbeddedCover(dir string, sortMode int) image.Image {
+	type songFile struct {
+		path string
+		mod  time.Time
+	}
+	var songs []songFile
+	var walk func(string)
+	walk = func(path string) {
+		for _, libEntry := range readLibraryEntries(path) {
+			entryPath := filepath.Join(path, libEntry.entry.Name())
+			if libEntry.isDir {
+				walk(entryPath)
+				continue
+			}
+			songs = append(songs, songFile{path: entryPath, mod: libEntry.info.ModTime()})
 		}
 	}
-	for _, libEntry := range entries {
-		if libEntry.isDir {
-			continue
+	walk(dir)
+	mode := 1
+	if GlobalConfig != nil {
+		mode = GlobalConfig.App.FolderCoverMode
+	}
+	sort.Slice(songs, func(i, j int) bool {
+		switch mode {
+		case 1:
+			return songs[i].mod.After(songs[j].mod)
+		case 2:
+			switch sortMode {
+			case 1:
+				return songs[i].mod.After(songs[j].mod)
+			case 2:
+				si := a.playlistContains(songs[i].path)
+				sj := a.playlistContains(songs[j].path)
+				if si != sj {
+					return si
+				}
+			}
 		}
-		if img := getCoverFromAudioFile(filepath.Join(dir, libEntry.entry.Name())); img != nil {
+		return songs[i].path < songs[j].path
+	})
+	for _, s := range songs {
+		if img := getCoverFromAudioFile(s.path); img != nil {
 			return img
 		}
 	}
@@ -68,20 +97,21 @@ func firstEmbeddedCover(dir string) image.Image {
 }
 
 // coverImageFor returns the cover image of one song or directory. Songs use
-// the embedded art, directories prefer the folder cover image and otherwise
-// fall back to the first embedded art anywhere below. Both end at the default
-// cover.
+// the embedded art, directories prefer the folder cover image when enabled and
+// otherwise fall back to the song picked by the folder cover mode. Both end at
+// the default cover.
 //
-// coverImageFor 返回一首歌或目录的封面。歌曲用内嵌封面，目录优先用文件夹
-// 封面图片，否则回退到其下任意位置的第一张内嵌封面。两者最终回退默认封面。
-func coverImageFor(songPath string) image.Image {
+// coverImageFor 返回一首歌或目录的封面。歌曲用内嵌封面，目录在启用时优先用
+// 文件夹封面图，否则回退到按文件夹封面模式选出的歌曲封面。
+// 两者最终回退默认封面。
+func (a *App) coverImageFor(songPath string, sortMode int) image.Image {
 	if info, err := os.Stat(songPath); err == nil && info.IsDir() {
-		if GlobalConfig != nil && GlobalConfig.App.EnableFolderCovers {
+		if GlobalConfig != nil && GlobalConfig.App.FolderCoverImage {
 			if img := folderCoverOf(songPath); img != nil {
 				return img
 			}
 		}
-		if img := firstEmbeddedCover(songPath); img != nil {
+		if img := a.firstEmbeddedCover(songPath, sortMode); img != nil {
 			return img
 		}
 	} else {
@@ -118,7 +148,7 @@ func coverCardCellWidth(cellW, cellH int) int {
 //
 // coverCardFor 返回一首歌卡片尺寸的缓存封面，未命中时渲染并缓存。
 // 缓存同时保存普通与暗化序列，使暗化预览与当前列共用一次渲染。
-func (a *App) coverCardFor(songPath string, cellW, cellH int, uniform bool) coverCard {
+func (a *App) coverCardFor(songPath string, cellW, cellH int, uniform bool, sortMode int) coverCard {
 	key := coverCardKey{path: songPath, uniform: uniform}
 	a.coverMu.Lock()
 	if card, ok := a.coverCards[key]; ok && card.cellW == cellW && card.cellH == cellH {
@@ -130,7 +160,7 @@ func (a *App) coverCardFor(songPath string, cellW, cellH int, uniform bool) cove
 	pixelCover := cellH * 8 / 3
 	top := cellH * 2 / 3
 	card := coverCard{cellW: cellW, cellH: cellH}
-	if img := coverImageFor(songPath); img != nil {
+	if img := a.coverImageFor(songPath, sortMode); img != nil {
 		b := img.Bounds()
 		side := min(b.Dx(), b.Dy())
 		square := image.NewRGBA(image.Rect(0, 0, side, side))
@@ -182,7 +212,7 @@ func coverCardTopPad(listHeight int) int {
 //
 // coverCardAsync 立即返回缓存封面，未命中时调度后台渲染并合并重绘一次，
 // 绘制永不因封面提取而卡顿。
-func (a *App) coverCardAsync(songPath string, cellW, cellH int, dim, uniform bool) coverCard {
+func (a *App) coverCardAsync(songPath string, cellW, cellH int, dim, uniform bool, sortMode int) coverCard {
 	key := coverCardKey{path: songPath, uniform: uniform}
 	a.coverMu.Lock()
 	card, ok := a.coverCards[key]
@@ -202,7 +232,7 @@ func (a *App) coverCardAsync(songPath string, cellW, cellH int, dim, uniform boo
 	go func() {
 		a.coverSem <- struct{}{}
 		defer func() { <-a.coverSem }()
-		a.coverCardFor(songPath, cellW, cellH, uniform)
+		a.coverCardFor(songPath, cellW, cellH, uniform, sortMode)
 		a.coverMu.Lock()
 		delete(a.coverPending, key)
 		a.coverMu.Unlock()
@@ -246,7 +276,7 @@ func darkenImage(img *image.RGBA) {
 //
 // prefetchCoverCards 在后台渲染后续行的封面，滚到它们时不再因封面提取与
 // 编码而卡顿。
-func (a *App) prefetchCoverCards(paths []string, cellW, cellH int, uniform bool) {
+func (a *App) prefetchCoverCards(paths []string, cellW, cellH int, uniform bool, sortMode int) {
 	key := coverCardKey{uniform: uniform}
 	missing := make([]string, 0, len(paths))
 	a.coverMu.Lock()
@@ -270,7 +300,7 @@ func (a *App) prefetchCoverCards(paths []string, cellW, cellH int, uniform bool)
 				defer wg.Done()
 				defer func() { <-sem }()
 				getSongMetadata(path)
-				a.coverCardFor(path, cellW, cellH, uniform)
+				a.coverCardFor(path, cellW, cellH, uniform, sortMode)
 			}()
 		}
 		wg.Wait()
