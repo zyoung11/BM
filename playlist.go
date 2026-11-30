@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
-	"image/draw"
 	"math"
 	"os"
 	"path/filepath"
@@ -16,8 +14,6 @@ import (
 
 	"bm/search"
 
-	"github.com/mattn/go-runewidth"
-	"github.com/nfnt/resize"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
@@ -462,7 +458,7 @@ func (p *PlayList) View() {
 	if p.isSearching {
 		runes := []rune(p.searchQuery)
 		pos := min(p.searchInputPos, len(runes))
-		cursorX := footerX + runewidth.StringWidth("Search: "+string(runes[:pos]))
+		cursorX := footerX + displayWidth("Search: "+string(runes[:pos]))
 		if cursorX <= w {
 			fmt.Fprintf(&buf, "\x1b[%d;%dH█", h, cursorX)
 		}
@@ -504,7 +500,7 @@ func (p *PlayList) View() {
 		paths := make([]string, 0, visibleItems*2)
 		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
 		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
-		p.prefetchCoverCards(paths, cellW, cellH)
+		p.app.prefetchCoverCards(paths, cellW, cellH, true)
 	} else {
 		for i := range listHeight {
 			p.drawTrackListRow(&buf, w, i, p.offset+i)
@@ -535,38 +531,6 @@ func (p *PlayList) View() {
 	}
 }
 
-// coverCard is one cached cover render for the cover card name display mode:
-// the image sequence, its width in cells and the cell size it was rendered
-// for.
-//
-// coverCard 是封面卡片模式的一张缓存封面：图像序列、字符宽度与渲染时的
-// 单元格尺寸。
-type coverCard struct {
-	seq          string
-	width        int
-	cellW, cellH int
-}
-
-// coverImageFor returns the cover image of one song: the embedded art, a
-// folder cover when enabled, or the default cover.
-//
-// coverImageFor 返回一首歌的封面：内嵌封面、启用时的文件夹封面或默认封面。
-func coverImageFor(songPath string) image.Image {
-	if img := getCoverFromAudioFile(songPath); img != nil {
-		return img
-	}
-	if GlobalConfig != nil && GlobalConfig.App.EnableFolderCovers {
-		if img := getFolderCoverImage(songPath); img != nil {
-			return img
-		}
-	}
-	if path := getDefaultCoverPath(); path != "" {
-		if img, err := loadImageFile(path); err == nil {
-			return img
-		}
-	}
-	return nil
-}
 
 // terminalCellSize returns the pixel size of one terminal cell from the
 // window size, falling back to a conservative guess when the terminal does
@@ -594,49 +558,6 @@ func terminalCellSize() (int, int) {
 	return cellW, cellH
 }
 
-// coverCardFor returns the cached cover render of one song at two rows tall,
-// rendering and caching it on a miss.
-//
-// coverCardFor 返回一首歌两行高的缓存封面，未命中时渲染并缓存。
-func (p *PlayList) coverCardFor(songPath string, cellW, cellH int) coverCard {
-	p.coverMu.Lock()
-	if card, ok := p.coverCards[songPath]; ok && card.cellW == cellW && card.cellH == cellH {
-		p.coverMu.Unlock()
-		return card
-	}
-	p.coverMu.Unlock()
-	pixelCover := cellH * 8 / 3
-	card := coverCard{cellW: cellW, cellH: cellH}
-	if img := coverImageFor(songPath); img != nil {
-		b := img.Bounds()
-		side := min(b.Dx(), b.Dy())
-		square := image.NewRGBA(image.Rect(0, 0, side, side))
-		draw.Draw(square, square.Bounds(), img, image.Point{X: b.Min.X + (b.Dx()-side)/2, Y: b.Min.Y + (b.Dy()-side)/2}, draw.Src)
-		scaled := resize.Thumbnail(uint(pixelCover), uint(pixelCover), square, resize.Bilinear)
-		cropped := image.NewRGBA(image.Rect(0, 0, pixelCover, pixelCover))
-		draw.Draw(cropped, cropped.Bounds(), scaled, scaled.Bounds().Min, draw.Src)
-		top := cellH * 2 / 3
-		sw := pixelCover
-		sh := pixelCover
-		canvasW := (sw + cellW - 1) / cellW * cellW
-		canvasH := top + sh
-		canvas := image.NewRGBA(image.Rect(0, 0, canvasW, canvasH))
-		draw.Draw(canvas, image.Rect(0, top, sw, top+sh), cropped, cropped.Bounds().Min, draw.Over)
-		var seq strings.Builder
-		if err := renderImageTo(&seq, canvas, 0, 0); err == nil {
-			card.seq = seq.String()
-			card.width = canvasW / cellW
-		}
-	}
-	if card.width <= 0 {
-		card.width = (pixelCover + cellW - 1) / cellW
-	}
-	p.coverMu.Lock()
-	p.coverCards[songPath] = card
-	p.coverMu.Unlock()
-	return card
-}
-
 // coverPathsInRange returns the song paths of the playlist rows in the range.
 //
 // coverPathsInRange 返回范围内播放列表行的歌曲路径。
@@ -644,53 +565,16 @@ func (p *PlayList) coverPathsInRange(from, to int) []string {
 	if from < 0 {
 		from = 0
 	}
+	if from > len(p.viewPlaylist) {
+		from = len(p.viewPlaylist)
+	}
 	if to > len(p.viewPlaylist) {
 		to = len(p.viewPlaylist)
 	}
+	if to < from {
+		to = from
+	}
 	return p.viewPlaylist[from:to]
-}
-
-// prefetchCoverCards renders the covers of upcoming rows in the background so
-// scrolling into them does not stall on cover extraction and encoding.
-//
-// prefetchCoverCards 在后台渲染后续行的封面，滚到它们时不再因封面提取与
-// 编码而卡顿。
-func (p *PlayList) prefetchCoverCards(paths []string, cellW, cellH int) {
-	missing := make([]string, 0, len(paths))
-	p.coverMu.Lock()
-	for _, path := range paths {
-		if _, ok := p.coverCards[path]; !ok {
-			missing = append(missing, path)
-		}
-	}
-	p.coverMu.Unlock()
-	if len(missing) == 0 {
-		return
-	}
-	go func() {
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 4)
-		for _, path := range missing {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func() {
-				defer wg.Done()
-				defer func() { <-sem }()
-				p.coverCardFor(path, cellW, cellH)
-			}()
-		}
-		wg.Wait()
-	}()
-}
-
-// coverCardTopPad returns the vertical offset that centers the visible cover
-// cards in the listing area when its height is not a multiple of the card
-// height.
-//
-// coverCardTopPad 返回可见封面卡片在列表区的垂直偏移，
-// 用于列表区高度不是卡片高度整数倍时居中显示。
-func coverCardTopPad(listHeight int) int {
-	return (listHeight % 3) / 2
 }
 
 // drawCoverCard renders one song as a three-row card: the cover sits left,
@@ -712,18 +596,8 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 		return
 	}
 	trackPath := p.viewPlaylist[trackIndex]
-	title, artist, album := getSongMetadata(trackPath)
-	if title == "" {
-		title = strings.TrimSuffix(filepath.Base(trackPath), filepath.Ext(trackPath))
-	}
-	sub := artist
-	if album != "" {
-		if sub != "" {
-			sub += " - "
-		}
-		sub += album
-	}
-	card := p.coverCardFor(trackPath, cellW, cellH)
+	title, sub := p.app.coverCardText(trackPath, false)
+	card := p.app.coverCardAsync(trackPath, cellW, cellH, false, true)
 	textX := card.width + 2
 	textW := max(w-1-textX, 0)
 
@@ -745,11 +619,11 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 		fmt.Fprintf(buf, "\x1b[%d;%dH\x1b[K", canvasY+row, card.width+1)
 	}
 	line1 := truncateWithEllipsis(prefix+title, textW)
-	line2 := truncateWithEllipsis(sub, textW)
+	line2 := truncateWithEllipsis(strings.Repeat(" ", displayWidth(prefix))+sub, textW)
 	if trackIndex == p.cursor {
-		hlW := max(runewidth.StringWidth(line1), runewidth.StringWidth(line2)) + cursorRowPad
-		line1 += strings.Repeat(" ", max(hlW-runewidth.StringWidth(line1), 0))
-		line2 += strings.Repeat(" ", max(hlW-runewidth.StringWidth(line2), 0))
+		hlW := max(displayWidth(line1), displayWidth(line2)) + cursorRowPad
+		line1 += strings.Repeat(" ", max(hlW-displayWidth(line1), 0))
+		line2 += strings.Repeat(" ", max(hlW-displayWidth(line2), 0))
 	}
 	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y, textX, style, line1)
 	fmt.Fprintf(buf, "\x1b[%d;%dH%s%s\x1b[0m", y+1, textX, style, line2)
@@ -824,7 +698,7 @@ func (p *PlayList) tryFastCursorMove(oldCursor int) bool {
 		paths := make([]string, 0, visibleItems*2)
 		paths = append(paths, p.coverPathsInRange(p.offset-visibleItems, p.offset)...)
 		paths = append(paths, p.coverPathsInRange(p.offset+visibleItems, p.offset+visibleItems*2)...)
-		p.prefetchCoverCards(paths, cellW, cellH)
+		p.app.prefetchCoverCards(paths, cellW, cellH, true)
 	} else {
 		p.drawTrackListRow(&buf, w, oldCursor-p.offset, oldCursor)
 		p.drawTrackListRow(&buf, w, p.cursor-p.offset, p.cursor)
