@@ -96,11 +96,11 @@ type Library struct {
 	//
 	// sortMode 是浏览列表的排序方式：0 = 默认，1 = 按修改时间新的在上，2 = 选中的在上。
 	sortMode int
-	// sortDisplayTimer counts down the ticks the sort mode stays visible in
-	// the footer instead of the path.
+	// sortModeHint keeps the sort mode visible in the footer instead of the
+	// path for a fixed duration after a switch.
 	//
-	// sortDisplayTimer 倒计时排序方式在页脚代替路径显示的剩余 tick 数。
-	sortDisplayTimer int
+	// sortModeHint 在切换后让排序方式在页脚代替路径显示一段固定时长。
+	sortModeHint hintDeadline
 	// nameDisplayMode is the active song name display mode of the browsing
 	// lists: 0 = default, 1 = hide extension, 2 = align, 3 = title first,
 	// 4 = title first with align.
@@ -108,11 +108,11 @@ type Library struct {
 	// nameDisplayMode 是浏览列表的歌曲名显示模式：0 = 默认，1 = 隐藏后缀，
 	// 2 = 对齐，3 = 歌名在前，4 = 歌名在前且对齐。
 	nameDisplayMode int
-	// nameDisplayTimer counts down the ticks the name display mode stays
-	// visible in the footer instead of the path.
+	// nameDisplayHint keeps the name display mode visible in the footer
+	// instead of the path for a fixed duration after a switch.
 	//
-	// nameDisplayTimer 倒计时歌曲名显示模式在页脚代替路径显示的剩余 tick 数。
-	nameDisplayTimer int
+	// nameDisplayHint 在切换后让歌曲名显示模式在页脚代替路径显示一段固定时长。
+	nameDisplayHint hintDeadline
 
 	// cacheRefreshing marks that a background rebuild of the global cache is
 	// in flight, so at most one runs at a time.
@@ -164,12 +164,6 @@ func NewLibraryWithPath(app *App, startPath string) *Library {
 		searchEngine:      search.New(),
 	}
 }
-
-// sortDisplayTicks is how many ticks the sort mode stays visible in the
-// footer instead of the path.
-//
-// sortDisplayTicks 是排序方式在页脚代替路径显示的 tick 数。
-const sortDisplayTicks = 10
 
 // initialSortMode resolves the sort mode used at startup: the memory mode
 // restores the saved choice, anything else uses the configured mode.
@@ -285,8 +279,8 @@ func (p *Library) cycleSortMode() {
 	}
 	p.resortEntries()
 	p.cursor = indexOfEntryName(p.entries, name, p.cursor)
-	p.sortDisplayTimer = sortDisplayTicks
-	p.nameDisplayTimer = 0
+	p.sortModeHint.start(sortModeHintDuration)
+	p.nameDisplayHint.stop()
 }
 
 // cycleNameDisplayMode switches to the next song name display mode, remembers
@@ -297,8 +291,8 @@ func (p *Library) cycleSortMode() {
 // 并在页脚显示新模式。同步选项开启时播放列表跟随同一模式。
 func (p *Library) cycleNameDisplayMode() {
 	p.app.applyNameDisplayMode(true, nextNameDisplayMode(p.nameDisplayMode))
-	p.nameDisplayTimer = nameDisplayTicks
-	p.sortDisplayTimer = 0
+	p.nameDisplayHint.start(nameDisplayDuration)
+	p.sortModeHint.stop()
 }
 
 // scanDirectory reads the contents of a directory, filters for audio files and directories,
@@ -1404,15 +1398,15 @@ func (p *Library) View() {
 
 	if p.isSearching || p.searchQuery != "" {
 		footer := fmt.Sprintf("Search: %s", p.searchQuery)
-		if p.nameDisplayTimer > 0 {
+		if p.nameDisplayHint.showing() {
 			footer = "Name: " + nameDisplayModeName(p.nameDisplayMode)
 		}
 		buf.WriteString(p.drawSearchFooter(w, h, footer))
 	} else {
 		footer := fmt.Sprintf("Path: %s", p.rootDisplayPath())
-		if p.nameDisplayTimer > 0 {
+		if p.nameDisplayHint.showing() {
 			footer = "Name: " + nameDisplayModeName(p.nameDisplayMode)
-		} else if p.sortDisplayTimer > 0 {
+		} else if p.sortModeHint.showing() {
 			footer = "Sort: " + sortModeName(p.sortMode)
 		}
 		buf.WriteString(p.drawPathFooter(w, h, footer))
@@ -1597,17 +1591,10 @@ func (p *Library) drawScrollbar(listHeight, visibleItems, totalItems, currentOff
 //
 // Tick 递减排序方式页脚的倒计时，倒计时结束时恢复路径显示。
 func (p *Library) Tick() {
-	if p.nameDisplayTimer > 0 {
-		p.nameDisplayTimer--
-		if p.nameDisplayTimer == 0 {
-			p.View()
-		}
-	}
-	if p.sortDisplayTimer > 0 {
-		p.sortDisplayTimer--
-		if p.sortDisplayTimer == 0 {
-			p.View()
-		}
+	nameEnded := p.nameDisplayHint.ended()
+	sortEnded := p.sortModeHint.ended()
+	if nameEnded || sortEnded {
+		p.View()
 	}
 }
 

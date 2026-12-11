@@ -47,10 +47,10 @@ type PlayerPage struct {
 	imageTop, imageHeight, imageRightEdge int
 	coverColorR, coverColorG, coverColorB int
 	useCoverColor                         bool
-	volumeDisplayTimer                    int
-	rateDisplayTimer                      int
-	notifDisplayTimer                     int
-	layoutIndicatorTicks                  int
+	volumeHint                            hintDeadline
+	rateHint                              hintDeadline
+	notifHint                             hintDeadline
+	layoutIndicator                       hintDeadline
 	overrideLayout                        LayoutType // Override layout (-1=none). / 覆盖布局（-1=无）。
 	currentLayout                         LayoutType
 	lastLayoutSwitchTime                  time.Time // Debounce for layout switching. / 布局切换防抖。
@@ -142,7 +142,7 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 			mprisServer.NotifySeek(p.currentPositionInMicroseconds())
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Player.VolumeDown) {
-		p.volumeDisplayTimer = 10
+		p.volumeHint.start(volumeHintDuration)
 		speaker.Lock()
 		p.app.linearVolume = max(p.app.linearVolume-0.05, 0.0)
 		p.app.volume = math.Log2(p.app.linearVolume)
@@ -157,7 +157,7 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 			mprisServer.sendPropertiesChanged("org.mpris.MediaPlayer2.Player", map[string]any{"Volume": volume.Value()})
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Player.VolumeUp) {
-		p.volumeDisplayTimer = 10
+		p.volumeHint.start(volumeHintDuration)
 		speaker.Lock()
 		p.app.linearVolume = min(p.app.linearVolume+0.05, 1.0)
 		p.app.volume = math.Log2(p.app.linearVolume)
@@ -169,7 +169,7 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 			mprisServer.sendPropertiesChanged("org.mpris.MediaPlayer2.Player", map[string]any{"Volume": volume.Value()})
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Player.RateDown) {
-		p.rateDisplayTimer = 10
+		p.rateHint.start(rateHintDuration)
 		speaker.Lock()
 		ratio := player.resampler.Ratio() - 0.05
 		player.resampler.SetRatio(min(max(ratio, 0.1), 4.0))
@@ -181,7 +181,7 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 			mprisServer.sendPropertiesChanged("org.mpris.MediaPlayer2.Player", map[string]any{"Rate": rate.Value()})
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Player.RateUp) {
-		p.rateDisplayTimer = 10
+		p.rateHint.start(rateHintDuration)
 		speaker.Lock()
 		ratio := player.resampler.Ratio() + 0.05
 		player.resampler.SetRatio(min(max(ratio, 0.1), 4.0))
@@ -201,8 +201,8 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 	} else if IsKey(key, GlobalConfig.Keymap.Player.ToggleTextColor) {
 		p.useCoverColor = !p.useCoverColor
 	} else if IsKey(key, GlobalConfig.Keymap.Player.Reset) {
-		p.volumeDisplayTimer = 10
-		p.rateDisplayTimer = 10
+		p.volumeHint.start(volumeHintDuration)
+		p.rateHint.start(rateHintDuration)
 		speaker.Lock()
 		p.app.linearVolume = 1.0
 		p.app.volume = 0
@@ -223,7 +223,7 @@ func (p *PlayerPage) HandleKey(key rune) (Page, bool, error) {
 		p.cycleLayout()
 	} else if IsKey(key, GlobalConfig.Keymap.Player.ToggleNotifications) {
 		p.app.notificationsEnabled = !p.app.notificationsEnabled
-		p.notifDisplayTimer = 10
+		p.notifHint.start(notificationHintDuration)
 	} else {
 		needsRedraw = false
 	}
@@ -258,7 +258,7 @@ func (p *PlayerPage) HandleSignal(sig os.Signal) error {
 func (p *PlayerPage) View() {
 	p.app.beginFrame()
 	defer p.app.endFrame()
-	if p.layoutIndicatorTicks > 0 {
+	if p.layoutIndicator.showing() {
 		p.showLayoutIndicator()
 		return
 	}
@@ -326,7 +326,7 @@ func (p *PlayerPage) cycleLayout() {
 	if err := SaveOverrideLayout(int(nextLayout)); err != nil {
 		l.Warnf("Could not save layout: %v\n\n无法保存布局: %v", err, err)
 	}
-	p.layoutIndicatorTicks = layoutIndicatorTicks
+	p.layoutIndicator.start(layoutIndicatorDuration)
 	p.View()
 }
 
@@ -379,20 +379,11 @@ func (p *PlayerPage) showLayoutIndicator() {
 //
 // Tick 由主循环定期调用，以更新计时器和进度条等动态元素。
 func (p *PlayerPage) Tick() {
-	if p.volumeDisplayTimer > 0 {
-		p.volumeDisplayTimer--
+	if p.layoutIndicator.ended() {
+		p.View()
+		return
 	}
-	if p.rateDisplayTimer > 0 {
-		p.rateDisplayTimer--
-	}
-	if p.notifDisplayTimer > 0 {
-		p.notifDisplayTimer--
-	}
-	if p.layoutIndicatorTicks > 0 {
-		p.layoutIndicatorTicks--
-		if p.layoutIndicatorTicks == 0 {
-			p.View()
-		}
+	if p.layoutIndicator.showing() {
 		return
 	}
 
@@ -992,7 +983,7 @@ func (p *PlayerPage) refreshCellSize() {
 // updateStatus 使用 renderWithLayout 选定的布局重绘动态文本与进度条，
 // 保证周期性刷新与首次绘制的位置完全一致。
 func (p *PlayerPage) updateStatus() {
-	if p.app.currentPageIndex != 0 || p.flacPath == "" || p.layoutIndicatorTicks > 0 {
+	if p.app.currentPageIndex != 0 || p.flacPath == "" || p.layoutIndicator.showing() {
 		return
 	}
 
@@ -1143,13 +1134,13 @@ func (p *PlayerPage) drawProgressBar(row, startCol, width int, colorCode string)
 	if indicatorRow > 0 && width > 0 {
 		fmt.Printf("\x1b[%d;%dH\x1b[K", indicatorRow, startCol)
 
-		if p.volumeDisplayTimer > 0 {
+		if p.volumeHint.showing() {
 			volPercent := int(math.Round(p.app.linearVolume * 100))
 			volStr := fmt.Sprintf("%d%%", volPercent)
 			fmt.Printf("\x1b[%d;%dH%s%s\x1b[0m", indicatorRow, startCol, colorCode, volStr)
 		}
 
-		if p.rateDisplayTimer > 0 {
+		if p.rateHint.showing() {
 			rateVal := p.app.player.resampler.Ratio()
 			rateStr := fmt.Sprintf("%.2fx", rateVal)
 			rateWidth := displayWidth(rateStr)
@@ -1160,7 +1151,7 @@ func (p *PlayerPage) drawProgressBar(row, startCol, width int, colorCode string)
 			fmt.Printf("\x1b[%d;%dH%s%s\x1b[0m", indicatorRow, rateStartCol, colorCode, rateStr)
 		}
 
-		if p.notifDisplayTimer > 0 {
+		if p.notifHint.showing() {
 			notifIcon := GlobalConfig.ActiveIcons.NotificationOn
 			if !p.app.notificationsEnabled {
 				notifIcon = GlobalConfig.ActiveIcons.NotificationOff

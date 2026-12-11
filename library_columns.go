@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
 )
 
 // libraryColumn stores one column of the multi-column browser: either a

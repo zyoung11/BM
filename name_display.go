@@ -4,7 +4,20 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rivo/uniseg"
 )
+
+// displayWidth returns the number of terminal cells one string occupies in a
+// non CJK locale where ambiguous width characters take a single cell,
+// matching how terminals like foot render them. The runewidth package counts
+// those characters as two cells which skews every padding calculation.
+//
+// displayWidth 返回一个字符串占用的终端单元格数。非 CJK 环境下歧义宽度字符
+// 占一格，与 foot 等终端的渲染一致。runewidth 把这类字符算成两格，
+// 使所有填充计算偏移。
+func displayWidth(s string) int {
+	return uniseg.StringWidth(s)
+}
 
 // Song name display modes for the browsing lists. The first six describe
 // what to show and the last one is the memory setting that restores the saved
@@ -21,12 +34,6 @@ const (
 	nameDisplayCoverCard       = 5
 	nameDisplayMemory          = 6
 )
-
-// nameDisplayTicks is how many ticks the name display mode stays visible in
-// the footer after a switch.
-//
-// nameDisplayTicks 是切换后歌曲名显示模式在页脚显示的 tick 数。
-const nameDisplayTicks = 10
 
 // resolveNameDisplayMode maps a name display setting to a runtime mode. The
 // cover card mode falls back to the default display inside terminal

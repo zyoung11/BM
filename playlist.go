@@ -46,11 +46,11 @@ type PlayList struct {
 	// nameDisplayMode 是播放列表的歌曲名显示模式：0 = 默认，1 = 隐藏后缀，
 	// 2 = 对齐，3 = 歌名在前，4 = 歌名在前且对齐。
 	nameDisplayMode int
-	// nameDisplayTimer counts down the ticks the name display mode stays
-	// visible in the footer.
+	// nameDisplayHint keeps the name display mode visible in the footer for a
+	// fixed duration after a switch.
 	//
-	// nameDisplayTimer 倒计时歌曲名显示模式在页脚显示的剩余 tick 数。
-	nameDisplayTimer int
+	// nameDisplayHint 在切换后让歌曲名显示模式在页脚显示一段固定时长。
+	nameDisplayHint hintDeadline
 	// nameWidths caches the name alignment widths of the current view. They are
 	// computed once per frame instead of once per row.
 	//
@@ -95,7 +95,7 @@ func NewPlayList(app *App) *PlayList {
 // 同步选项开启时媒体库跟随同一模式。
 func (p *PlayList) cycleNameDisplayMode() {
 	p.app.applyNameDisplayMode(false, nextNameDisplayMode(p.nameDisplayMode))
-	p.nameDisplayTimer = nameDisplayTicks
+	p.nameDisplayHint.start(nameDisplayDuration)
 }
 
 // trackNames returns the base names of the visible playlist.
@@ -446,7 +446,7 @@ func (p *PlayList) View() {
 	} else {
 		footer = ""
 	}
-	if p.nameDisplayTimer > 0 {
+	if p.nameDisplayHint.showing() {
 		footer = "Name: " + nameDisplayModeName(p.nameDisplayMode)
 	}
 	if len(footer) > w {
@@ -530,7 +530,6 @@ func (p *PlayList) View() {
 		fmt.Fprintf(&buf, "\x1b[%d;%dH%s", i+3, w, cell)
 	}
 }
-
 
 // terminalCellSize returns the pixel size of one terminal cell from the
 // window size, falling back to a conservative guess when the terminal does
@@ -715,10 +714,7 @@ func (p *PlayList) tryFastCursorMove(oldCursor int) bool {
 //
 // Tick 递减歌曲名显示页脚的倒计时，倒计时结束时恢复普通页脚。
 func (p *PlayList) Tick() {
-	if p.nameDisplayTimer > 0 {
-		p.nameDisplayTimer--
-		if p.nameDisplayTimer == 0 {
-			p.View()
-		}
+	if p.nameDisplayHint.ended() {
+		p.View()
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-
 )
 
 // coverCards reports whether the browsing and search lists draw three-row

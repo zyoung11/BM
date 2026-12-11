@@ -51,7 +51,6 @@ const (
 	textOnlyBlockHeight   = 5
 	switchTextBlockHeight = 7
 	rightPanelMinHeight   = 5
-	layoutIndicatorTicks  = 2
 )
 
 // isWideTerminal checks if the current terminal is considered wide.

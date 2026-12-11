@@ -211,6 +211,56 @@ type Page interface {
 	Tick()
 }
 
+// Transient on-screen hints stay visible for a fixed wall-clock duration. The
+// durations are independent of the UI tick interval, so changing that interval
+// no longer changes how long a hint stays up.
+const (
+	volumeHintDuration = 5 * time.Second
+	rateHintDuration   = 5 * time.Second
+
+	notificationHintDuration = 5 * time.Second
+	layoutIndicatorDuration  = time.Second
+
+	sortModeHintDuration = 5 * time.Second
+	nameDisplayDuration  = 5 * time.Second
+)
+
+// hintDeadline is the wall-clock expiry of one transient on-screen hint. It
+// stores an absolute deadline instead of a tick count, so the hint keeps
+// running while its page is not the current one and switching pages never
+// freezes it on screen.
+type hintDeadline struct {
+	until time.Time
+}
+
+// start restarts the hint for the given duration.
+func (h *hintDeadline) start(d time.Duration) {
+	h.until = time.Now().Add(d)
+}
+
+// stop ends the hint at once.
+func (h *hintDeadline) stop() {
+	h.until = time.Time{}
+}
+
+// showing reports whether the hint is on screen right now. An expired deadline
+// simply answers false, so a stale value never reaches the screen.
+func (h *hintDeadline) showing() bool {
+	return !h.until.IsZero() && time.Now().Before(h.until)
+}
+
+// ended reports whether a hint that was running has now run out, clearing the
+// deadline so the transition is reported exactly once. A page calls this from
+// its tick to repaint the moment a hint disappears, which showing cannot
+// signal on its own because it also answers false for a hint that never ran.
+func (h *hintDeadline) ended() bool {
+	if h.until.IsZero() || time.Now().Before(h.until) {
+		return false
+	}
+	h.until = time.Time{}
+	return true
+}
+
 // switchToPage switches the application to the page at the given index.
 //
 // switchToPage 将应用程序切换到给定索引的页面。
