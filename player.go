@@ -1303,9 +1303,26 @@ func getCellSize() (width, height int, err error) {
 // 音频文件。仅在主线程读写。
 var songMetaCache = make(map[string]songMeta)
 
-// songMetaMu guards songMetaCache against the background metadata readers.
+// songMetaPending marks the songs whose tag read is already in flight. A
+// repaint of one directory asks for the same song on every frame until the
+// read lands, so the flag keeps one reader per path.
 //
-// songMetaMu 保护 songMetaCache 不被后台元数据读取并发写入。
+// songMetaPending 标记标签读取已在进行中的歌曲。一份目录列表在读取落地前
+// 每帧都会请求同一首歌，该标记保证每个路径只有一个读取协程。
+var songMetaPending = make(map[string]bool)
+
+// songMetaSem caps the concurrent tag readers, so one directory listing never
+// opens thousands of audio files at once.
+//
+// songMetaSem 限制并发标签读取数，使一份目录列表不会同时打开上千个
+// 音频文件。
+var songMetaSem = make(chan struct{}, 8)
+
+// songMetaMu guards songMetaCache and songMetaPending against the background
+// metadata readers.
+//
+// songMetaMu 保护 songMetaCache 与 songMetaPending 不被后台元数据读取并发
+// 写入。
 var songMetaMu sync.Mutex
 
 type songMeta struct {
@@ -1333,24 +1350,49 @@ func getSongMetadata(flacPath string) (title, artist, album string) {
 
 // songMetadataAsync returns the cached metadata immediately and schedules a
 // background read plus one collapsed repaint on a miss so drawing never
-// stalls on audio files. The file name stands in until the read finishes.
+// stalls on audio files. The file name stands in until the read finishes. One
+// read runs per path and every reader takes a slot of a fixed concurrency
+// limit, so one frame over a large directory cannot open thousands of audio
+// files at once. The last result reports that the tags of that song are still
+// on their way.
 //
 // songMetadataAsync 立即返回缓存元数据，未命中时调度后台读取并合并重绘一次，
-// 绘制永不因读取音频文件而卡顿。读取完成前用文件名占位。
-func (a *App) songMetadataAsync(flacPath string) (title, artist, album string) {
+// 绘制永不因读取音频文件而卡顿。读取完成前用文件名占位。每个路径只跑一个
+// 读取协程，每个读取协程取一个固定并发上限的名额，因此一帧扫过大目录不会
+// 同时打开上千个音频文件。最后一个返回值报告该歌曲的标签是否仍在读取中。
+func (a *App) songMetadataAsync(flacPath string) (title, artist, album string, pending bool) {
 	songMetaMu.Lock()
 	m, ok := songMetaCache[flacPath]
-	songMetaMu.Unlock()
 	if ok {
-		return m.title, m.artist, m.album
+		songMetaMu.Unlock()
+		return m.title, m.artist, m.album, false
+	}
+	waiting := songMetaPending[flacPath]
+	songMetaPending[flacPath] = true
+	songMetaMu.Unlock()
+	title, artist, album = fileNameSongName(flacPath)
+	if waiting {
+		return title, artist, album, true
 	}
 	go func() {
-		title, artist, album := readSongMetadata(flacPath)
+		songMetaSem <- struct{}{}
+		defer func() { <-songMetaSem }()
+		readTitle, readArtist, readAlbum := readSongMetadata(flacPath)
 		songMetaMu.Lock()
-		songMetaCache[flacPath] = songMeta{title, artist, album}
+		songMetaCache[flacPath] = songMeta{readTitle, readArtist, readAlbum}
+		delete(songMetaPending, flacPath)
 		songMetaMu.Unlock()
 		a.requestCoverRedraw()
 	}()
+	return title, artist, album, true
+}
+
+// fileNameSongName splits a song file name into title, artist and album for
+// the frames drawn before the tags of that song are read.
+//
+// fileNameSongName 把歌曲文件名拆成标题、艺术家与专辑，供该歌曲标签读取
+// 完成前绘制的帧使用。
+func fileNameSongName(flacPath string) (title, artist, album string) {
 	name := filepath.Base(flacPath)
 	if artist, title, _, ok := songNameParts(name); ok {
 		return title, artist, ""

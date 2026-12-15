@@ -371,7 +371,8 @@ func (p *Library) searchFolderWidth(col libraryColumn, widths nameWidths) int {
 			if col.dirCount > 0 && i >= col.dirCount {
 				break
 			}
-			width = max(width, p.coverCardItemWidth(col.items[i], p.globalDirSet[col.items[i]], cellW, cellH))
+			itemWidth, _ := p.coverCardItemWidth(col.items[i], p.globalDirSet[col.items[i]], cellW, cellH)
+			width = max(width, itemWidth)
 		}
 		return width
 	}

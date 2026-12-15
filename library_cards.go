@@ -61,15 +61,18 @@ func (p *Library) columnItemIsDir(col libraryColumn, idx int) bool {
 
 // coverCardText returns the two display lines of one entry in the cover card
 // mode: the directory name or the song title above the artist and the album.
-// Metadata is read asynchronously so drawing never stalls on audio files.
+// Metadata is read asynchronously so drawing never stalls on audio files. The
+// third result reports whether the tags are still on their way, which is the
+// signal a cached column width waits for.
 //
 // coverCardText 返回封面卡片模式下一个条目的两行显示文本：目录名或歌名在上，
-// 歌手与专辑在下。元数据异步读取，绘制不阻塞。
-func (a *App) coverCardText(fullPath string, isDir bool) (string, string) {
+// 歌手与专辑在下。元数据异步读取，绘制不阻塞。第三个返回值报告标签是否
+// 仍在读取中，它是缓存列宽等待的信号。
+func (a *App) coverCardText(fullPath string, isDir bool) (string, string, bool) {
 	if isDir {
-		return filepath.Base(fullPath) + "/", ""
+		return filepath.Base(fullPath) + "/", "", false
 	}
-	title, artist, album := a.songMetadataAsync(fullPath)
+	title, artist, album, pending := a.songMetadataAsync(fullPath)
 	if title == "" {
 		title = strings.TrimSuffix(filepath.Base(fullPath), filepath.Ext(fullPath))
 	}
@@ -83,30 +86,72 @@ func (a *App) coverCardText(fullPath string, isDir bool) (string, string) {
 		}
 		sub += album
 	}
-	return title, sub
+	return title, sub, pending
+}
+
+// columnWidthKey identifies one measured cover card column by its directory,
+// the search query a result column was measured under and the cell size the
+// width was measured for. A result column has no directory path, so its query
+// is what tells two result sets apart.
+//
+// columnWidthKey 按目录、结果列测量时使用的搜索查询串与测量宽度时的
+// 单元格尺寸标识被测量的封面卡片列。结果列没有目录路径，靠查询串区分
+// 不同的结果集。
+type columnWidthKey struct {
+	path         string
+	isSearch     bool
+	query        string
+	cellW, cellH int
+}
+
+// columnWidthEntry is one cached column width. It counts the entries it
+// measured and reports whether every one of them already had its tags.
+//
+// columnWidthEntry 是一条缓存的列宽，记录测量时的条目数与标签是否全部就绪。
+type columnWidthEntry struct {
+	count    int
+	width    int
+	complete bool
 }
 
 // coverCardItemWidth measures the display width one cover card entry needs.
+// The second result reports that the entry still waits for its tags, so the
+// width it returns is a placeholder.
 //
-// coverCardItemWidth 测量一个封面卡片条目所需的显示宽度。
-func (p *Library) coverCardItemWidth(fullPath string, isDir bool, cellW, cellH int) int {
+// coverCardItemWidth 测量一个封面卡片条目所需的显示宽度。第二个返回值
+// 报告该条目仍在等待标签，此时返回的宽度只是占位值。
+func (p *Library) coverCardItemWidth(fullPath string, isDir bool, cellW, cellH int) (int, bool) {
 	coverW := coverCardCellWidth(cellW, cellH)
-	line1, line2 := p.app.coverCardText(fullPath, isDir)
-	return coverW + 4 + max(displayWidth(line1), displayWidth(line2))
+	line1, line2, pending := p.app.coverCardText(fullPath, isDir)
+	return coverW + 4 + max(displayWidth(line1), displayWidth(line2)), pending
 }
 
 // coverCardColumnWidth measures the display width one column needs for its
-// cover card rows from the actual display lines. Metadata is read
-// asynchronously so measuring never stalls and the width refines as the
-// background reads land.
+// cover card rows from the actual display lines. The screen shows only a few
+// cards, but the width has to cover the widest entry of the whole column.
+// Measuring every entry on every frame would read the tags of a thousand song
+// folders again and again, so a column keeps its measured width once every
+// entry of it has its tags and the listing stays the same size. While the
+// background reads run the width refines as before.
 //
 // coverCardColumnWidth 按实际显示文本测量一列封面卡片行所需的宽度。
-// 元数据异步读取，测量不阻塞，宽度随后台读取完成而精确。
+// 屏幕只画得下几张卡片，但宽度要覆盖整列最宽的条目。每帧都重测每个条目
+// 会反复读取上千首歌曲的标签，因此当一列全部条目标签就绪且列表大小未变时
+// 保留测得的宽度。后台读取进行期间宽度仍照原有方式逐步精确。
 func (p *Library) coverCardColumnWidth(col libraryColumn, cellW, cellH int) int {
-	width := 1
-	for i := range columnItemCount(col) {
-		width = max(width, p.coverCardItemWidth(columnItemPath(col, i), p.columnItemIsDir(col, i), cellW, cellH))
+	key := columnWidthKey{path: col.path, isSearch: col.isSearch, query: p.searchQuery, cellW: cellW, cellH: cellH}
+	count := columnItemCount(col)
+	if cached, ok := p.columnWidthCache[key]; ok && cached.count == count && cached.complete {
+		return cached.width
 	}
+	width := 1
+	complete := true
+	for i := range count {
+		itemWidth, waiting := p.coverCardItemWidth(columnItemPath(col, i), p.columnItemIsDir(col, i), cellW, cellH)
+		width = max(width, itemWidth)
+		complete = complete && !waiting
+	}
+	p.columnWidthCache[key] = columnWidthEntry{count: count, width: width, complete: complete}
 	return width
 }
 
@@ -155,7 +200,7 @@ func (p *Library) drawCoverCardEntry(buf *strings.Builder, geom columnGeometry, 
 	}
 	fullPath := columnItemPath(col, entryIdx)
 	isDir := p.columnItemIsDir(col, entryIdx)
-	line1, line2 := p.app.coverCardText(fullPath, isDir)
+	line1, line2, _ := p.app.coverCardText(fullPath, isDir)
 
 	style := "\x1b[0m"
 	prefix := "  "

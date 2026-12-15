@@ -41,55 +41,160 @@ func folderCoverOf(dir string) image.Image {
 	return getFolderCoverImage(filepath.Join(dir, "_"))
 }
 
-// firstEmbeddedCover walks one directory tree and returns the embedded cover
-// art picked by the configured folder cover mode: default order, newest
-// modified song, or the library sort order. The selected sort puts songs in
-// the playlist first.
+// defaultFolderCoverScanLimit is the fallback directory cover probe limit. A folder
+// whose leading songs carry no art would otherwise make the probe read the tags of
+// every song it lists, which stalls playback on a thousand song folder.
 //
-// firstEmbeddedCover 遍历目录树，按配置的文件夹封面模式返回内嵌封面：
-// 默认顺序、最新修改的歌曲，或媒体库排序顺序。选中排序时播放列表中的歌曲优先。
-func (a *App) firstEmbeddedCover(dir string, sortMode int) image.Image {
-	type songFile struct {
-		path string
-		mod  time.Time
+// defaultFolderCoverScanLimit 是目录封面探测的备用上限。若目录靠前的歌曲都没有
+// 封面图，探测本会读完它列出的全部歌曲的标签，上千首的目录里这会拖住播放。
+const defaultFolderCoverScanLimit = 32
+
+// directorySong is one audio file found under a directory together with its
+// modification time.
+//
+// directorySong 是目录树下找到的一个音频文件及其修改时间。
+type directorySong struct {
+	path string
+	mod  time.Time
+}
+
+// folderCoverScanLimit returns how many songs one directory cover probe may open.
+// Zero lifts the limit, a negative value falls back to the default and so does a
+// missing configuration.
+//
+// folderCoverScanLimit 返回一次目录封面探测允许打开的歌曲数。
+// 0 表示取消上限，负值回退到默认值，配置缺失时也一样。
+func folderCoverScanLimit() int {
+	if GlobalConfig == nil {
+		return defaultFolderCoverScanLimit
 	}
-	var songs []songFile
-	var walk func(string)
-	walk = func(path string) {
-		for _, libEntry := range readLibraryEntries(path) {
-			entryPath := filepath.Join(path, libEntry.entry.Name())
-			if libEntry.isDir {
-				walk(entryPath)
+	if GlobalConfig.App.FolderCoverScanLimit < 0 {
+		return defaultFolderCoverScanLimit
+	}
+	return GlobalConfig.App.FolderCoverScanLimit
+}
+
+// collectDirectorySongs lists every audio file under one directory tree with
+// its modification time. It walks the tree with an explicit stack, skips the
+// per directory name sort because the caller orders the songs itself, and
+// visits every resolved directory once so a symlink pointing back into the tree
+// ends the walk instead of growing the stack forever.
+//
+// collectDirectorySongs 列出目录树下全部音频文件及其修改时间。它用显式栈
+// 遍历目录树，跳过每层的名称排序，因为调用方自己排序；每个解析后的目录
+// 只访问一次，指向树内部的符号链接会终止遍历，而不是无限堆叠。
+func collectDirectorySongs(dir string) []directorySong {
+	var songs []directorySong
+	visited := make(map[string]bool)
+	dirs := []string{dir}
+	for len(dirs) > 0 {
+		path := dirs[len(dirs)-1]
+		dirs = dirs[:len(dirs)-1]
+		realPath, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			realPath = path
+		}
+		if visited[realPath] {
+			continue
+		}
+		visited[realPath] = true
+		files, err := os.ReadDir(path)
+		if err != nil {
+			continue
+		}
+		for _, file := range files {
+			info, err := file.Info()
+			if err != nil {
 				continue
 			}
-			songs = append(songs, songFile{path: entryPath, mod: libEntry.info.ModTime()})
-		}
-	}
-	walk(dir)
-	mode := 1
-	if GlobalConfig != nil {
-		mode = GlobalConfig.App.FolderCoverMode
-	}
-	sort.Slice(songs, func(i, j int) bool {
-		switch mode {
-		case 1:
-			return songs[i].mod.After(songs[j].mod)
-		case 2:
-			switch sortMode {
-			case 1:
-				return songs[i].mod.After(songs[j].mod)
-			case 2:
-				si := a.playlistContains(songs[i].path)
-				sj := a.playlistContains(songs[j].path)
-				if si != sj {
-					return si
+			name := file.Name()
+			isDir := info.IsDir()
+			if info.Mode()&os.ModeSymlink != 0 {
+				targetInfo, statErr := os.Stat(filepath.Join(path, name))
+				if statErr != nil {
+					continue
 				}
+				isDir = targetInfo.IsDir()
+			}
+			entryPath := filepath.Join(path, name)
+			if isDir {
+				dirs = append(dirs, entryPath)
+				continue
+			}
+			if isAudioFile(name) {
+				songs = append(songs, directorySong{path: entryPath, mod: info.ModTime()})
 			}
 		}
-		return songs[i].path < songs[j].path
+	}
+	return songs
+}
+
+// folderCoverMode returns the configured song that supplies the cover of a
+// directory without its own cover image.
+//
+// folderCoverMode 返回配置中选定的、为没有自身封面图的目录提供封面的歌曲。
+func folderCoverMode() int {
+	if GlobalConfig == nil {
+		return 1
+	}
+	return GlobalConfig.App.FolderCoverMode
+}
+
+// sortDirectorySongs orders the songs of one directory cover probe: the newest
+// modification first in the time modes, the playlist songs first in the
+// selected mode, the path otherwise. The playlist membership is resolved once
+// per song into a map keyed by path before the sort instead of inside the
+// comparison, so the probe no longer takes the playlist lock thousands of
+// times. The comparison looks the flag up by path because the sort moves the
+// songs around while it runs.
+//
+// sortDirectorySongs 排列目录封面探测的歌曲：按时间模式时最新修改的在前，
+// 按选中模式时播放列表中的在前，其余情况按路径。播放列表归属在排序前按歌曲
+// 各解析一次存进以路径为键的映射，不放在比较函数里，探测不再数千次拿
+// 播放列表锁。比较函数按路径查标志，因为排序过程中歌曲位置会换。
+func sortDirectorySongs(a *App, songs []directorySong, libSortMode int) {
+	mode := folderCoverMode()
+	byTime := mode == 1 || (mode == 2 && libSortMode == 1)
+	selected := mode == 2 && libSortMode == 2
+	if !byTime && !selected {
+		sort.Slice(songs, func(i, j int) bool { return songs[i].path < songs[j].path })
+		return
+	}
+	var inPlaylist map[string]bool
+	if selected {
+		inPlaylist = make(map[string]bool, len(songs))
+		for _, song := range songs {
+			inPlaylist[song.path] = a.playlistContains(song.path)
+		}
+	}
+	sort.Slice(songs, func(i, j int) bool {
+		if selected {
+			if inPlaylist[songs[i].path] != inPlaylist[songs[j].path] {
+				return inPlaylist[songs[i].path]
+			}
+			return songs[i].path < songs[j].path
+		}
+		return songs[i].mod.After(songs[j].mod)
 	})
-	for _, s := range songs {
-		if img := getCoverFromAudioFile(s.path); img != nil {
+}
+
+// firstEmbeddedCover returns the embedded cover art of the song the configured
+// folder cover mode puts first inside one directory tree. It gives up after
+// folderCoverScanLimit songs, or searches the whole tree when that limit is zero.
+//
+// firstEmbeddedCover 返回按配置的文件夹封面模式排在目录树首位的歌曲的内嵌封面。
+// 它在 folderCoverScanLimit 首后放弃，该上限为 0 时搜索整棵树。
+func (a *App) firstEmbeddedCover(dir string, sortMode int) image.Image {
+	songs := collectDirectorySongs(dir)
+	if len(songs) == 0 {
+		return nil
+	}
+	sortDirectorySongs(a, songs, sortMode)
+	if limit := folderCoverScanLimit(); limit > 0 && len(songs) > limit {
+		songs = songs[:limit]
+	}
+	for _, song := range songs {
+		if img := getCoverFromAudioFile(song.path); img != nil {
 			return img
 		}
 	}

@@ -189,17 +189,30 @@ enable_folder_covers = true
 
 # Prefer the folder cover image - a directory uses its own cover image (cover, folder, album
 # and similar names win) before falling back to the song covers inside.
+# The fallback probe stops after folder_cover_scan_limit songs.
 #
 # 优先使用文件夹封面图 - 目录优先使用自身的封面图（cover、folder、album 等命名优先），
-# 再回退到内部歌曲的封面。
+# 再回退到内部歌曲的封面。回退探测在 folder_cover_scan_limit 首歌曲后停止。
 folder_cover_image = true
 
 # Fallback cover of a directory without its own cover image - which song supplies the cover.
 # 0 = default order, 1 = newest modified song, 2 = follow the library sort mode.
+# The probe stops after folder_cover_scan_limit songs.
 #
 # 无自身封面图的目录的回退封面 - 由哪首歌提供封面。
 # 0 = 默认顺序, 1 = 最新修改的歌曲, 2 = 跟随媒体库排序方式。
+# 探测在 folder_cover_scan_limit 首歌曲后停止。
 folder_cover_mode = 1
+
+# Directory cover probe limit - how many songs one directory cover probe opens and parses
+# when the directory has no cover image of its own. The probe reads the tags of the songs
+# the folder cover mode puts first, one tag read per song.
+# 0 searches every song in the directory tree.
+#
+# 目录封面探测上限 - 当目录没有自身封面图时，一次目录封面探测打开并解析的歌曲数量。
+# 探测按文件夹封面模式排在最前的歌曲逐个读取标签，每首一次读取。
+# 0 表示搜索目录树中的全部歌曲。
+folder_cover_scan_limit = 32
 
 # Icon set - which icon set to use for player UI elements (play, pause, progress bar, etc.).
 # Set to "auto" to auto-detect based on $TERM and $TERM_PROGRAM.

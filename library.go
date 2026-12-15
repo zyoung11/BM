@@ -91,6 +91,16 @@ type Library struct {
 	searchDirCount    int             // Number of dirs in filtered results, for separator. / 筛选结果中目录数量，用于分割线。
 	dirSelectionCache map[string]bool // Cache for directory partial selection state. / 目录部分选择状态的缓存。
 
+	// columnWidthCache memoizes the measured width of the cover card columns.
+	// An entry stays usable once every entry of its column has its tags and the
+	// listing keeps the same size, so a cursor move in a large directory no
+	// longer measures a thousand song names per frame.
+	//
+	// columnWidthCache 缓存封面卡片列测得的宽度。当一列全部条目的标签
+	// 就绪且列表大小未变时该条目保持可用，使大目录内的光标移动不再每帧
+	// 测量上千个歌名。
+	columnWidthCache map[columnWidthKey]columnWidthEntry
+
 	// sortMode is the active sort order of the browsing lists:
 	// 0 = default, 1 = modified time newest first, 2 = selected first.
 	//
@@ -137,6 +147,7 @@ func NewLibrary(app *App) *Library {
 		selected:          make(map[string]bool),
 		pathHistory:       make(map[string]browsePosition),
 		dirSelectionCache: make(map[string]bool),
+		columnWidthCache:  make(map[columnWidthKey]columnWidthEntry),
 		lastRemoveTime:    time.Time{},
 		searchEngine:      search.New(),
 	}
@@ -160,9 +171,19 @@ func NewLibraryWithPath(app *App, startPath string) *Library {
 		selected:          selectedSongs,
 		pathHistory:       make(map[string]browsePosition),
 		dirSelectionCache: make(map[string]bool),
+		columnWidthCache:  make(map[columnWidthKey]columnWidthEntry),
 		lastRemoveTime:    time.Time{},
 		searchEngine:      search.New(),
 	}
+}
+
+// clearListCaches drops every cache that depends on the directory listings,
+// including the measured column widths.
+//
+// clearListCaches 删除依赖目录列表的全部缓存，包括测得的列宽。
+func (p *Library) clearListCaches() {
+	p.previewEntriesCache = nil
+	p.columnWidthCache = make(map[columnWidthKey]columnWidthEntry)
 }
 
 // initialSortMode resolves the sort mode used at startup: the memory mode
@@ -264,7 +285,7 @@ func (p *Library) resortEntries() {
 		col.cursor = min(col.cursor, max(len(col.entries)-1, 0))
 		col.offset = min(col.offset, col.cursor)
 	}
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 }
 
 // cycleSortMode switches to the next sort mode, remembers the choice for the
@@ -430,7 +451,7 @@ func (p *Library) refreshBrowsing() bool {
 			return false
 		}
 		p.scanDirectory(p.currentPath)
-		p.previewEntriesCache = nil
+		p.clearListCaches()
 		return true
 	}
 
@@ -442,7 +463,7 @@ func (p *Library) refreshBrowsing() bool {
 		p.entries = newEntries
 		p.cursor = indexOfEntryName(newEntries, oldName, p.cursor)
 		p.offset = min(p.offset, p.cursor)
-		p.previewEntriesCache = nil
+		p.clearListCaches()
 	}
 
 	for i := range p.columns {
@@ -460,7 +481,7 @@ func (p *Library) refreshBrowsing() bool {
 		col.cursor = indexOfEntryName(colEntries, colName, col.cursor)
 		col.offset = min(col.offset, col.cursor)
 		changed = true
-		p.previewEntriesCache = nil
+		p.clearListCaches()
 	}
 
 	return changed
@@ -1068,7 +1089,7 @@ func (p *Library) toggleSelectionForEntry(libEntry LibraryEntry) {
 	}
 	// Clear cache on selection change
 	p.dirSelectionCache = make(map[string]bool)
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 }
 
 // toggleSelectAll toggles the selection for all items in the current view (directory or search results).
@@ -1108,7 +1129,7 @@ func (p *Library) toggleSelectAll(isSearchView bool) {
 	}
 	// Clear cache on selection change
 	p.dirSelectionCache = make(map[string]bool)
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 }
 
 // toggleSelection adds or removes a file path from the selection and playlist.
@@ -1130,7 +1151,7 @@ func (p *Library) toggleSelection(path string) {
 	}
 	// Clear cache on selection change
 	p.dirSelectionCache = make(map[string]bool)
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 	p.resortEntries()
 	if err := SavePlaylist(p.app.Playlist, p.initialPath); err != nil {
 		l.Warnf("failed to save playlist: %v\n\n警告: 保存播放列表失败: %v", err, err)
@@ -1213,7 +1234,7 @@ func (p *Library) addSongsToPlaylistBatch(songPaths []string) {
 	wasEmpty := len(p.app.Playlist) == 0
 	p.app.setPlaylist(newPlaylist)
 	p.dirSelectionCache = make(map[string]bool)
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 	p.resortEntries()
 	if err := SavePlaylist(p.app.Playlist, p.initialPath); err != nil {
 		l.Warnf("failed to save playlist: %v\n\n警告: 保存播放列表失败: %v", err, err)
@@ -1279,7 +1300,7 @@ func (p *Library) removeSongsFromPlaylistBatch(songPaths []string) {
 	}
 
 	p.dirSelectionCache = make(map[string]bool)
-	p.previewEntriesCache = nil
+	p.clearListCaches()
 	p.resortEntries()
 	p.app.setPlaylist(newPlaylist)
 	for _, songPath := range songPaths {

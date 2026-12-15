@@ -595,7 +595,7 @@ func (p *PlayList) drawCoverCard(buf *strings.Builder, w, itemRow, trackIndex, c
 		return
 	}
 	trackPath := p.viewPlaylist[trackIndex]
-	title, sub := p.app.coverCardText(trackPath, false)
+	title, sub, _ := p.app.coverCardText(trackPath, false)
 	card := p.app.coverCardAsync(trackPath, cellW, cellH, false, true, 0)
 	textX := card.width + 2
 	textW := max(w-1-textX, 0)
