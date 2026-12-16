@@ -64,6 +64,7 @@ var helpDescriptions = map[string][2]string{
 	"Library.NavExitDir":      {"Exit directory", "退出目录"},
 	"Library.ToggleSelect":    {"Toggle selection", "切换选中"},
 	"Library.ToggleSelectAll": {"Toggle select all", "全选/取消全选"},
+	"Library.PlaySong":        {"Play song", "播放歌曲"},
 	"Library.Search":          {"Search the library", "搜索媒体库"},
 	"Library.Sort":            {"Toggle sort mode", "切换排序方式"},
 	"Library.NameDisplay":     {"Toggle song name display", "切换歌曲名显示"},

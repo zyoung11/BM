@@ -274,13 +274,18 @@ func (p *PlayList) HandleKey(key rune) (Page, bool, error) {
 		p.isSearching = true
 		p.searchInputPos = len([]rune(p.searchQuery))
 	} else if IsKey(key, GlobalConfig.Keymap.Playlist.PlaySong) {
+		needRedraw = false
 		if len(p.viewPlaylist) > 0 && p.cursor >= 0 && p.cursor < len(p.viewPlaylist) {
 			songPath := p.viewPlaylist[p.cursor]
-			if err := p.app.PlaySong(songPath); err != nil {
+			jump := GlobalConfig.App.PlaylistEnterJump
+			if p.searchQuery != "" {
+				jump = GlobalConfig.App.PlaylistSearchEnterJump
+			}
+			if err := p.app.PlaySongWithSwitchAndRender(songPath, jump, true); err != nil {
 				// Handle error
 			}
+			needRedraw = !jump
 		}
-		needRedraw = false
 	} else if IsKey(key, GlobalConfig.Keymap.Playlist.NavUp) {
 		if len(p.viewPlaylist) > 0 {
 			oldCursor := p.cursor

@@ -267,6 +267,32 @@ library_refresh_ms = 500
 # 同样适用 0 表示禁用和 50 毫秒下限的规则。
 library_refresh_bg_ms = 5000
 
+# Jump to the Player page after the Library play key starts a song.
+# false keeps the Library page on screen and only starts the song.
+#
+# 媒体库页面的播放键开始播放后是否跳转到播放器页面。
+# 设为 false 时停留在媒体库页面，只开始播放。
+library_enter_jump = false
+
+# Jump to the Player page after the PlayList play key starts a song.
+#
+# 播放列表页面的播放键开始播放后是否跳转到播放器页面。
+playlist_enter_jump = true
+
+# Jump to the Player page after the Library play key starts a song from the search results.
+# false keeps the search results on screen and only starts the song.
+#
+# 媒体库搜索结果的播放键开始播放后是否跳转到播放器页面。
+# 设为 false 时停留在搜索结果，只开始播放。
+library_search_enter_jump = false
+
+# Jump to the Player page after the PlayList play key starts a song from the search results.
+# false keeps the search results on screen and only starts the song.
+#
+# 播放列表搜索结果的播放键开始播放后是否跳转到播放器页面。
+# 设为 false 时停留在搜索结果，只开始播放。
+playlist_search_enter_jump = false
+
 # Keymap settings - defines all keybindings for the application.
 #
 # 键位映射设置 - 定义应用程序的所有按键绑定。
@@ -417,6 +443,15 @@ library_refresh_bg_ms = 5000
     #
     # 切换选择所有项目。
     ToggleSelectAll = ["e"]
+
+    # Play the song under the cursor and add it to the playlist when it is not in it yet.
+    # A directory entry ignores this key.
+    # library_enter_jump decides whether the page switches to the Player page.
+    #
+    # 播放光标下的歌曲，它不在播放列表中时先把它加入播放列表。
+    # 目录条目忽略该键。
+    # 是否跳转到播放器页面由 library_enter_jump 决定。
+    PlaySong = ["enter"]
 
     # Enter search mode.
     #

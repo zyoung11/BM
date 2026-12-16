@@ -107,6 +107,31 @@ type AppConfig struct {
 	ProgressBarWidth           int    `toml:"progress_bar_width"`
 	LibraryRefreshMs           int    `toml:"library_refresh_ms"`
 	LibraryRefreshBgMs         int    `toml:"library_refresh_bg_ms"`
+	// LibraryEnterJump decides whether the Library page leaves for the Player
+	// page after its play key starts a song. false keeps the Library page on
+	// screen and only starts the song.
+	//
+	// LibraryEnterJump 决定媒体库页面的播放键开始播放后是否跳转到
+	// 播放器页面。false 时停留在媒体库页面，只开始播放。
+	LibraryEnterJump bool `toml:"library_enter_jump"`
+	// PlaylistEnterJump decides whether the PlayList page leaves for the
+	// Player page after its play key starts a song.
+	//
+	// PlaylistEnterJump 决定播放列表页面的播放键开始播放后是否
+	// 跳转到播放器页面。
+	PlaylistEnterJump bool `toml:"playlist_enter_jump"`
+	// LibrarySearchEnterJump decides whether the Library search results leave
+	// for the Player page after the play key starts a song.
+	//
+	// LibrarySearchEnterJump 决定媒体库搜索结果是否跳转到播放器页面，
+	// 在搜索结果里用播放键开始播放歌曲之后生效。
+	LibrarySearchEnterJump bool `toml:"library_search_enter_jump"`
+	// PlaylistSearchEnterJump decides whether the PlayList search results leave
+	// for the Player page after the play key starts a song.
+	//
+	// PlaylistSearchEnterJump 决定播放列表搜索结果是否跳转到播放器页面，
+	// 在搜索结果里用播放键开始播放歌曲之后生效。
+	PlaylistSearchEnterJump bool `toml:"playlist_search_enter_jump"`
 }
 
 // Keymap defines all the keybindings for the application, organized by page.
@@ -163,6 +188,7 @@ type LibraryKeymap struct {
 	NavExitDir      Key `toml:"NavExitDir"`
 	ToggleSelect    Key `toml:"ToggleSelect"`
 	ToggleSelectAll Key `toml:"ToggleSelectAll"`
+	PlaySong        Key `toml:"PlaySong"`
 	Search          Key `toml:"Search"`
 	Sort            Key `toml:"Sort"`
 	NameDisplay     Key `toml:"NameDisplay"`
@@ -403,6 +429,7 @@ func updateConfigFile(configPath string) error {
 		{"[keymap.player]", "ToggleLayout", "    ToggleLayout = [\"o\"]", "    # Toggle layout mode (only works in wide/narrow mode).\n    #\n    # 切换布局模式（仅在宽/窄模式下有效）。"},
 		{"[keymap.library]", "Sort", "    Sort = [\",\"]", "    # Toggle the sort mode of the browsing lists - cycles default, modified time and selected.\n    # Does not affect search results.\n    #\n    # 切换浏览列表的排序方式 - 在默认、按修改时间、按选中之间循环。\n    # 不影响搜索结果。"},
 		{"[keymap.library]", "NameDisplay", "    NameDisplay = [\".\"]", "    # Toggle the song name display mode - cycles default, hide extension, force align, title first and title first with align.\n    # Names without a \" - \" separator are always shown unchanged.\n    #\n    # 切换歌曲名显示模式 - 在默认、隐藏后缀、强制对齐、歌名在前、歌名在前且对齐之间循环。\n    # 不含 \" - \" 分隔符的名称始终原样显示。"},
+		{"[keymap.library]", "PlaySong", "    PlaySong = [\"enter\"]", "    # Play the song under the cursor and add it to the playlist when it is not in it yet.\n    # A directory entry ignores this key.\n    # library_enter_jump decides whether the page switches to the Player page.\n    #\n    # 播放光标下的歌曲，它不在播放列表中时先把它加入播放列表。\n    # 目录条目忽略该键。\n    # 是否跳转到播放器页面由 library_enter_jump 决定。"},
 		{"[keymap.playlist]", "NameDisplay", "    NameDisplay = [\".\"]", "    # Toggle the song name display mode - cycles default, hide extension, force align, title first and title first with align.\n    # Names without a \" - \" separator are always shown unchanged.\n    #\n    # 切换歌曲名显示模式 - 在默认、隐藏后缀、强制对齐、歌名在前、歌名在前且对齐之间循环。\n    # 不含 \" - \" 分隔符的名称始终原样显示。"},
 		{"[keymap.player]", "ToggleNotifications", "    ToggleNotifications = [\"n\"]", "    # Toggle desktop notifications for song changes (runtime only, the\n    # startup state comes from enable_notifications).\n    #\n    # 切换歌曲变更的桌面通知（仅运行时生效，启动状态来自 enable_notifications）。"},
 		{"[icons.default]", "notifications_on", "notifications_on = \"🕭\"", "# Song change notifications enabled icon.\n#\n# 歌曲变更通知开启图标。"},
@@ -444,6 +471,10 @@ func updateConfigFile(configPath string) error {
 		{"[app]", "progress_bar_width", "progress_bar_width = 70", "# Progress bar width in columns - the shared width of the progress bar and the cover on the player page.\n# Shrinks on terminals too narrow for it.\n#\n# 进度条宽度（列）- 播放页进度条与封面共用的宽度。\n# 终端过窄时随终端收缩。"},
 		{"[app]", "library_refresh_ms", "library_refresh_ms = 500", "# Library auto-refresh interval (milliseconds) - how often the music folder is checked for added or removed songs while the Library page is shown.\n# 0 disables the check. Values between 1 and 49 are raised to the 50 millisecond floor.\n# The full library scan for the search index runs in the background, so very small intervals on huge libraries add disk reads.\n#\n# 媒体库自动刷新间隔（毫秒）- 显示媒体库页面时检查音乐文件夹新增或删除歌曲的频率。\n# 0 表示禁用检查。1 至 49 之间的取值提升为 50 毫秒下限。\n# 搜索索引的全库扫描在后台运行，超大媒体库使用过小的间隔会增加磁盘读取。"},
 		{"[app]", "library_refresh_bg_ms", "library_refresh_bg_ms = 5000", "# Library auto-refresh interval in background (milliseconds) - how often the music folder is checked for added or removed songs on every page other than the Library page.\n# The same 0 = disabled and 50 millisecond floor rules apply.\n#\n# 媒体库后台自动刷新间隔（毫秒）- 在媒体库以外的页面时检查音乐文件夹新增或删除歌曲的频率。\n# 同样适用 0 表示禁用和 50 毫秒下限的规则。"},
+		{"[app]", "library_enter_jump", "library_enter_jump = false", "# Jump to the Player page after the Library play key starts a song.\n# false keeps the Library page on screen and only starts the song.\n#\n# 媒体库页面的播放键开始播放后是否跳转到播放器页面。\n# 设为 false 时停留在媒体库页面，只开始播放。"},
+		{"[app]", "playlist_enter_jump", "playlist_enter_jump = true", "# Jump to the Player page after the PlayList play key starts a song.\n#\n# 播放列表页面的播放键开始播放后是否跳转到播放器页面。"},
+		{"[app]", "library_search_enter_jump", "library_search_enter_jump = false", "# Jump to the Player page after the Library play key starts a song from the search results.\n# false keeps the search results on screen and only starts the song.\n#\n# 媒体库搜索结果的播放键开始播放后是否跳转到播放器页面。\n# 设为 false 时停留在搜索结果，只开始播放。"},
+		{"[app]", "playlist_search_enter_jump", "playlist_search_enter_jump = false", "# Jump to the Player page after the PlayList play key starts a song from the search results.\n# false keeps the search results on screen and only starts the song.\n#\n# 播放列表搜索结果的播放键开始播放后是否跳转到播放器页面。\n# 设为 false 时停留在搜索结果，只开始播放。"},
 	}
 
 	for _, missing := range missingKeys {

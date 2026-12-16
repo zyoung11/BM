@@ -553,20 +553,6 @@ func inTerminalMultiplexer() bool {
 	return strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen")
 }
 
-// PlaySong plays the specified song file.
-//
-// PlaySong 播放指定的歌曲文件。
-func (a *App) PlaySong(songPath string) error {
-	return a.PlaySongWithSwitch(songPath, true)
-}
-
-// PlaySongWithSwitch plays the specified song file, with an option to switch to the player page.
-//
-// PlaySongWithSwitch 播放指定的歌曲文件，并可选择是否跳转到播放页面。
-func (a *App) PlaySongWithSwitch(songPath string, switchToPlayer bool) error {
-	return a.PlaySongWithSwitchAndRender(songPath, switchToPlayer, true)
-}
-
 // PlaySongWithSwitchAndRender plays the specified song file, with options to switch to the player page and force a re-render.
 //
 // PlaySongWithSwitchAndRender 播放指定的歌曲文件，并可选择是否跳转到播放页面和是否强制重新渲染。

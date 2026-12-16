@@ -753,6 +753,10 @@ func (p *Library) handleDirViewInput(key rune) (Page, bool, error) {
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Library.ToggleSelectAll) {
 		p.toggleSelectAll(false)
+	} else if IsKey(key, GlobalConfig.Keymap.Library.PlaySong) {
+		if p.cursor >= 0 && p.cursor < len(p.entries) && !p.entries[p.cursor].isDir {
+			return nil, p.playKeyEntry(filepath.Join(p.currentPath, p.entries[p.cursor].entry.Name()), false), nil
+		}
 	}
 	return nil, false, nil
 }
@@ -790,23 +794,7 @@ func (p *Library) handleSearchViewInput(key rune) (Page, bool, error) {
 			path := p.filteredSongPaths[p.searchCursor]
 			info, err := os.Stat(path)
 			if err == nil && info.IsDir() {
-				songsInDir := p.collectSongsSorted(path)
-				allSelected := true
-				if len(songsInDir) > 0 {
-					for _, songPath := range songsInDir {
-						if !p.selected[songPath] {
-							allSelected = false
-							break
-						}
-					}
-				} else {
-					allSelected = false
-				}
-				if allSelected {
-					p.removeSongsFromPlaylistBatch(songsInDir)
-				} else {
-					p.addSongsToPlaylistBatch(songsInDir)
-				}
+				p.toggleDirSelection(path)
 			} else {
 				p.toggleSelection(path)
 			}
@@ -816,6 +804,13 @@ func (p *Library) handleSearchViewInput(key rune) (Page, bool, error) {
 		}
 	} else if IsKey(key, GlobalConfig.Keymap.Library.ToggleSelectAll) {
 		p.toggleSelectAll(true)
+	} else if IsKey(key, GlobalConfig.Keymap.Library.PlaySong) {
+		if p.searchCursor >= 0 && p.searchCursor < len(p.filteredSongPaths) {
+			path := p.filteredSongPaths[p.searchCursor]
+			if !p.globalDirSet[path] {
+				return nil, p.playKeyEntry(path, true), nil
+			}
+		}
 	}
 	return nil, false, nil
 }
@@ -1067,29 +1062,64 @@ func (p *Library) toggleSelectionForEntry(libEntry LibraryEntry) {
 	if !libEntry.isDir {
 		p.toggleSelection(fullPath)
 	} else {
-		songsInDir := p.collectSongsSorted(fullPath)
-
-		allSelected := true
-		if len(songsInDir) > 0 {
-			for _, songPath := range songsInDir {
-				if !p.selected[songPath] {
-					allSelected = false
-					break
-				}
-			}
-		} else {
-			allSelected = false
-		}
-
-		if allSelected {
-			p.removeSongsFromPlaylistBatch(songsInDir)
-		} else {
-			p.addSongsToPlaylistBatch(songsInDir)
-		}
+		p.toggleDirSelection(fullPath)
 	}
 	// Clear cache on selection change
 	p.dirSelectionCache = make(map[string]bool)
 	p.clearListCaches()
+}
+
+// toggleDirSelection toggles the selection of every song under one directory:
+// when all of them are already selected it removes them, anything else adds
+// them.
+//
+// toggleDirSelection 切换一个目录下全部歌曲的选中：全部已选时移除，
+// 否则加入。
+func (p *Library) toggleDirSelection(dirPath string) {
+	songsInDir := p.collectSongsSorted(dirPath)
+
+	allSelected := len(songsInDir) > 0
+	for _, songPath := range songsInDir {
+		if !p.selected[songPath] {
+			allSelected = false
+			break
+		}
+	}
+
+	if allSelected {
+		p.removeSongsFromPlaylistBatch(songsInDir)
+	} else {
+		p.addSongsToPlaylistBatch(songsInDir)
+	}
+	p.dirSelectionCache = make(map[string]bool)
+	p.clearListCaches()
+}
+
+// playKeyEntry starts one song and adds it to the playlist when it is not in it
+// yet, so this key never drops a selected song from the playlist. Only song
+// entries reach it, the callers leave a directory entry alone. isSearch picks
+// the jump option of the search results over the one of the browsing lists.
+//
+// The result reports that the page drew itself already, which the Player page
+// does when it takes over the screen. The caller then skips its own repaint so
+// the library view cannot paint over it.
+//
+// playKeyEntry 开始播放一首歌，它不在播放列表中时先加入，
+// 因此该键不会把已选中的歌曲从播放列表里移除。只有歌曲条目会进入这里，
+// 调用方不会把目录条目交给它。isSearch 让搜索结果用搜索结果自己的跳转配置，
+// 而不是浏览列表的。
+// 返回值报告页面是否已经自行绘制，播放器页面接管屏幕时就是如此。
+// 调用方据此跳过自己的重绘，避免媒体库视图覆盖它。
+func (p *Library) playKeyEntry(fullPath string, isSearch bool) bool {
+	if !p.selected[fullPath] {
+		p.toggleSelection(fullPath)
+	}
+	jump := GlobalConfig.App.LibraryEnterJump
+	if isSearch {
+		jump = GlobalConfig.App.LibrarySearchEnterJump
+	}
+	p.app.PlaySongWithSwitchAndRender(fullPath, jump, true)
+	return jump
 }
 
 // toggleSelectAll toggles the selection for all items in the current view (directory or search results).
