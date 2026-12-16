@@ -653,7 +653,29 @@ func (p *Library) clampSearchCursor() {
 //
 // Init 通过扫描起始目录来初始化媒体库。
 func (p *Library) Init() {
+	if !GlobalConfig.App.LibrarySearchPersist {
+		p.clearSearchState()
+	}
 	p.scanDirectory(p.currentPath)
+}
+
+// clearSearchState drops the search view so the page opens on the directory
+// listing of its current path. The stack of saved search returns goes too, because
+// a stack left behind would send the escape key back into a search the reader no
+// longer sees and leave him without a way to tell where he landed.
+//
+// clearSearchState 清除搜索视图，让页面在当前路径的目录列表上打开。
+// 保存的搜索返回栈一并清除，因为留下的栈会让退出键跳回读者已经看不到的搜索，
+// 让他无法判断自己到了哪里。
+func (p *Library) clearSearchState() {
+	p.isSearching = false
+	p.searchInputPos = 0
+	p.searchQuery = ""
+	p.searchCursor = 0
+	p.searchOffset = 0
+	p.searchDirCount = 0
+	p.searchReturns = nil
+	p.filteredSongPaths = nil
 }
 
 // handleSearchInput handles keystrokes when in search input mode.
@@ -861,6 +883,9 @@ func (p *Library) exitDir() bool {
 		return false
 	}
 	if p.popColumn() {
+		if len(p.entries) == 0 {
+			p.scanDirectory(p.currentPath)
+		}
 		return true
 	}
 	p.scanDirectory(filepath.Dir(p.currentPath))

@@ -113,7 +113,23 @@ func (p *PlayList) trackNames() []string {
 //
 // Init 准备播放列表的初始视图。
 func (p *PlayList) Init() {
+	if !GlobalConfig.App.PlaylistSearchPersist {
+		p.clearSearchState()
+	}
 	p.filterPlaylist()
+}
+
+// clearSearchState drops the search query so the page lists the whole playlist
+// again, with the cursor and the scroll position back at the top.
+//
+// clearSearchState 清除搜索词，让页面重新列出整个播放列表，
+// 光标与滚动位置回到顶部。
+func (p *PlayList) clearSearchState() {
+	p.isSearching = false
+	p.searchInputPos = 0
+	p.searchQuery = ""
+	p.cursor = 0
+	p.offset = 0
 }
 
 // filterPlaylist updates the viewPlaylist based on the searchQuery.

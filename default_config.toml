@@ -293,6 +293,20 @@ library_search_enter_jump = false
 # 设为 false 时停留在搜索结果，只开始播放。
 playlist_search_enter_jump = false
 
+# Keep the Library search state across page switches - switching away and back returns
+# to the search results instead of the directory listing of the current path.
+#
+# 媒体库页面切页后是否保留搜索状态 - 切走再切回时回到搜索结果，而不是当前路径的目录列表。
+# 设为 false 时总是回到目录列表。
+library_search_persist = true
+
+# Keep the PlayList search state across page switches - switching away and back returns
+# to the search results instead of the whole playlist.
+#
+# 播放列表页面切页后是否保留搜索状态 - 切走再切回时回到搜索结果，而不是整个播放列表。
+# 设为 false 时总是回到整个播放列表，光标在顶部。
+playlist_search_persist = true
+
 # Keymap settings - defines all keybindings for the application.
 #
 # 键位映射设置 - 定义应用程序的所有按键绑定。

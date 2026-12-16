@@ -132,6 +132,20 @@ type AppConfig struct {
 	// PlaylistSearchEnterJump 决定播放列表搜索结果是否跳转到播放器页面，
 	// 在搜索结果里用播放键开始播放歌曲之后生效。
 	PlaylistSearchEnterJump bool `toml:"playlist_search_enter_jump"`
+	// LibrarySearchPersist keeps the Library search view across page switches.
+	// true returns to the search results, false comes back on the directory
+	// listing of the current path.
+	//
+	// LibrarySearchPersist 让媒体库的搜索视图在切页后保留。
+	// true 时切回搜索结果，false 时回到当前路径的目录列表。
+	LibrarySearchPersist bool `toml:"library_search_persist"`
+	// PlaylistSearchPersist keeps the PlayList search view across page switches.
+	// true returns to the search results, false comes back on the whole playlist
+	// with the cursor at the top.
+	//
+	// PlaylistSearchPersist 让播放列表的搜索视图在切页后保留。
+	// true 时切回搜索结果，false 时回到整个播放列表且光标在顶部。
+	PlaylistSearchPersist bool `toml:"playlist_search_persist"`
 }
 
 // Keymap defines all the keybindings for the application, organized by page.
@@ -475,6 +489,8 @@ func updateConfigFile(configPath string) error {
 		{"[app]", "playlist_enter_jump", "playlist_enter_jump = true", "# Jump to the Player page after the PlayList play key starts a song.\n#\n# 播放列表页面的播放键开始播放后是否跳转到播放器页面。"},
 		{"[app]", "library_search_enter_jump", "library_search_enter_jump = false", "# Jump to the Player page after the Library play key starts a song from the search results.\n# false keeps the search results on screen and only starts the song.\n#\n# 媒体库搜索结果的播放键开始播放后是否跳转到播放器页面。\n# 设为 false 时停留在搜索结果，只开始播放。"},
 		{"[app]", "playlist_search_enter_jump", "playlist_search_enter_jump = false", "# Jump to the Player page after the PlayList play key starts a song from the search results.\n# false keeps the search results on screen and only starts the song.\n#\n# 播放列表搜索结果的播放键开始播放后是否跳转到播放器页面。\n# 设为 false 时停留在搜索结果，只开始播放。"},
+		{"[app]", "library_search_persist", "library_search_persist = true", "# Keep the Library search state across page switches - switching away and back returns\n# to the search results instead of the directory listing of the current path.\n#\n# 媒体库页面切页后是否保留搜索状态 - 切走再切回时回到搜索结果，而不是当前路径的目录列表。\n# 设为 false 时总是回到目录列表。"},
+		{"[app]", "playlist_search_persist", "playlist_search_persist = true", "# Keep the PlayList search state across page switches - switching away and back returns\n# to the search results instead of the whole playlist.\n#\n# 播放列表页面切页后是否保留搜索状态 - 切走再切回时回到搜索结果，而不是整个播放列表。\n# 设为 false 时总是回到整个播放列表，光标在顶部。"},
 	}
 
 	for _, missing := range missingKeys {
